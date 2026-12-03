@@ -12,6 +12,8 @@ import { Assets, addFlash } from './assets';
 import { sfx } from './audio';
 import { Beam, DamageNumbers, Particles, Transients } from './fx';
 import { Input } from './input';
+import { SkateState, SKATER_STATS, deadzone, smoothDamp, smoothDampAngle, type SkateEvents } from './skate';
+import { DriftVfx } from './driftvfx';
 import { GATE_Z, World, X_EDGE, X_MIN, ZONES } from './world';
 
 const C = (h: number) => new THREE.Color(h);
@@ -80,6 +82,14 @@ export class Game {
   sling = { phase: 'none' as 'none' | 'tether' | 'launch' | 'land', t: 0, dir: new THREE.Vector3(), dist: 0, hit: new Set<Enemy>(), firstHit: false };
   k = { downed: false, downT: 0, atkCd: 0, shootCd: 0, lastDmg: -99, target: null as Enemy | null, retarget: 0, swing: 0, recoverT: 0, slideCd: 4, slideT: 0, slideHits: 0, slideDir: new THREE.Vector3(), slideTgt: null as Enemy | null };
   camFocus: Actor | null = null; camFocusT = 0;
+  // ---- skate feel (skate.ts / driftvfx.ts) ----
+  sk = new SkateState();
+  dvfx!: DriftVfx;
+  skEv: SkateEvents = {}; skPre: { x: number; z: number } | null = null;
+  skateTurnRate = 0; skRoll = 0;
+  slowT = 0;                       // hit-stop as Engine.time_scale 0.05 for N real seconds
+  skShake = { strength: 0, until: 0, total: 0.01 }; skNoiseT = 0;
+  camYawVel = 0; camInit = false; camPosVel = new THREE.Vector3(); camSmooth = new THREE.Vector3(); camDistVel = 0; camPitchVel = 0;
   camYaw = 0; camPitch = 0.18; trauma = 0; hitstop = 0; worldScale = 1; fovKick = 0;
   stats = { time: 0, kos: 0, slingKos: 0, splashKos: 0, maxCombo: 0, slings: 0, combo: 0, comboT: 0 };
   aimRing: THREE.Mesh;
@@ -93,6 +103,7 @@ export class Game {
     this.scene = scene; this.camera = camera; this.input = input;
     this.world = new World(scene, renderer);
     this.particles = new Particles(scene);
+    this.dvfx = new DriftVfx(this.particles);
     this.trans = new Transients(scene);
     this.dmg = new DamageNumbers();
     this.beam = new Beam(scene);
@@ -111,7 +122,8 @@ export class Game {
     }
     for (const al of this.allies) this.addAllyKit(al);
     this.vixen.onLand = () => { if (this.diving) this.diveCrush(); sfx.land(); this.vixen.squash = 0.6; this.particles.burst(tmp.copy(this.vixen.pos).setY(0.1), 6, COL.grn, 2, 0.12, 0.3, -3, 0.2); };
-    this.vixen.onWallHit = (imp) => { if (imp > 6) { this.shake(0.25); sfx.clang(); this.vixen.squash = 0.5; } };
+    this.vixen.wallSlide = 1; // Godot move_and_slide: contacts slide; rebounds come from SkateState.tryWallBounce
+    this.vixen.onWallHit = () => {};
     // aim ring + slingshot aim line
     this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff1fcf, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     scene.add(this.aimRing);
@@ -143,7 +155,7 @@ export class Game {
     k.pos.set(2, 0, z - 2.5); k.vel.set(0, 0, 0); k.heading = 0; k.y = 0; k.vy = 0; k.grounded = true; k.alive = true;
     k.cm.pivot.rotation.x = 0; k.cm.pivot.position.y = 0;
     for (const al of this.allies) { const a = al.a; a.pos.set(al.side, 0, z - al.back); a.vel.set(0, 0, 0); a.heading = 0; a.y = 0; a.vy = 0; a.grounded = true; a.alive = true; a.cm.pivot.rotation.x = 0; a.cm.pivot.position.y = 0; }
-    this.p.fwdSpeed = 0; this.p.lastSafe.copy(v.pos); this.camYaw = 0; this.diving = false;
+    this.skateStop(); this.p.lastSafe.copy(v.pos); this.camYaw = 0; this.camYawVel = 0; this.camInit = false; this.skRoll = 0; this.diving = false;
     this.camera.position.set(0, 1.15 + 4 * Math.sin(Game.CAM.groundPitch), z - 4 * Math.cos(Game.CAM.groundPitch)); this.camDist = Game.CAM.groundDist; this.camPitchCur = Game.CAM.groundPitch; this.camPitch = Game.CAM.pitch0;
   }
   resetRun() {
@@ -180,7 +192,7 @@ export class Game {
     this.rageT = 0;
     this.setObjective(`Retry: ${this.zoneName(w)}`);
   }
-  setState(s: GameState) { this.state = s; this.onStateChange(s); }
+  setState(s: GameState) { this.state = s; if (s !== 'playing') this.dvfx?.reset(); this.onStateChange(s); }
 
   // ------------------------------------------------------------------ land mines (Misty 11-03)
   private grinding = false;
@@ -282,6 +294,49 @@ export class Game {
   }
   // ------------------------------------------------------------------ helpers
   shake(a: number) { this.trauma = Math.min(1, this.trauma + a); }
+  // ---- skate helpers (Godot SignalBus.camera_shake / hit_stop + SkatePawn state) ----
+  /** Godot TraversalCameraRig._on_shake: strong shakes override weaker ones that are still fading. */
+  skateShake(strength: number, seconds: number) {
+    const left = THREE.MathUtils.clamp((this.skShake.until - this.time) / this.skShake.total, 0, 1);
+    if (strength >= this.skShake.strength * left) { this.skShake.strength = strength; this.skShake.total = Math.max(0.01, seconds); this.skShake.until = this.time + seconds; }
+  }
+  /** Godot GameFlow.request_hit_stop: clamp to 0.12 s, Engine.time_scale = 0.05 for that long (real time). */
+  skateHitStop(seconds: number) { const d = THREE.MathUtils.clamp(seconds, 0, 0.12); if (d > 0) this.slowT = Math.max(this.slowT, d); }
+  /** Combat aim-snap turns the pawn; carry the skate velocity with it so wheel grip doesn't delete the sideways component. */
+  private aimTurn(h: number) {
+    const v = this.vixen, d = angleDiff(v.heading, h), c = Math.cos(d), sn = Math.sin(d);
+    // heading h' = h + d : rotate the planar velocity by +d about Y in the web frame (x = sin h, z = cos h)
+    const vx = v.vel.x, vz = v.vel.z; v.vel.x = vx * c + vz * sn; v.vel.z = -vx * sn + vz * c; v.heading = h;
+  }
+  skateStop(clearVel = false) { this.p.fwdSpeed = 0; this.sk.reset(); this.dvfx.reset(); if (clearVel) this.vixen.vel.set(0, 0, 0); }
+  skateScale(k: number) { this.vixen.vel.x *= k; this.vixen.vel.z *= k; }
+  skateMinForward(min: number) {
+    const v = this.vixen, f = v.forward(tmp2), fs = v.vel.x * f.x + v.vel.z * f.z;
+    if (fs < min) { v.vel.x += f.x * (min - fs); v.vel.z += f.z * (min - fs); }
+  }
+  /** wheel hub snapshot used by the skate-feel tests */
+  private camToVixen() { return this.camera.position.distanceTo(tmp.set(this.vixen.pos.x, this.vixen.y + 0.5, this.vixen.pos.z)); }
+  handleSkateEvents(ev: SkateEvents, dt: number) {
+    const d = this.camToVixen();
+    if (ev.driftStarted) this.dvfx.onDriftStarted(d);
+    if (ev.whipFired !== undefined) this.dvfx.onWhip(d);
+    if (ev.driftEnded) this.dvfx.onDriftEnded();
+    const st = this.sk.st;
+    if (ev.slammed !== undefined) { this.skateHitStop(st.whip_slam_hit_stop); this.skateShake(st.whip_slam_shake_strength, st.whip_slam_shake_seconds); }
+    if (ev.bounced) {
+      if (!ev.bounced.slam) this.skateShake(st.bounce_shake_strength * THREE.MathUtils.clamp(ev.bounced.normalSpeed / st.max_forward_speed, 0.3, 1.5), st.bounce_shake_seconds);
+      sfx.clang(); this.vixen.squash = 0.5;
+    }
+    // power-slide sparks / screech follow / FOV kick decay
+    this.dvfx.update(dt, this.sk, this.vixen.pos, this.vixen.y, this.vixen.heading, d);
+    // rig roll (Godot SkaterWheelDriver): side speed incl. carve term, capped at max_lean_angle (x1.35 in a drift)
+    const sk = this.sk, v = this.vixen;
+    const side = sk.lateralSpeed - this.skateTurnRate * sk.forwardSpeed * 0.25;
+    const cap = st.max_lean_angle * (sk.isDrifting ? st.drift_lean_multiplier : 1);
+    const target = THREE.MathUtils.clamp(side * 0.03, -cap, cap); // web frame: +roll = lean right
+    this.skRoll += (target - this.skRoll) * (1 - Math.exp(-10 * dt));
+    v.leanOverride = this.skRoll;
+  }
   banner(big: string, small = '', dur = 2.2) {
     const b = this.hud['banner'];
     b.innerHTML = `${big}${small ? `<small>${small}</small>` : ''}`;
@@ -324,7 +379,7 @@ export class Game {
     for (const w of this.tires) {
       w.g.getWorldPosition(p);
       const v = w.last ? Math.hypot(p.x - w.last.x, p.z - w.last.z) / dt : 0; (w.last ??= new THREE.Vector3()).copy(p);
-      const sp = Math.min(v, 14);
+      const sp = Math.min(v, 40); // was 14: the spin follows real ground speed (Godot SkaterWheelDriver: forward_speed / radius)
       w.g.rotation.x += (sp / w.R) * dt;
       const boost = 1 + sp * 0.35, flick = 1 + (sp > 0.5 ? 0.15 * Math.sin(t * 40 + w.R * 9) : 0);
       w.mats.forEach((m, i) => (m.emissiveIntensity = w.base[i] * boost * flick));
@@ -478,7 +533,7 @@ export class Game {
       target.hp -= amount; this.p.invuln = 0.45;
       target.flash(0xff3050, 0.12); sfx.playerHurt(); this.shake(0.18 + amount * 0.012);
       if (this.rageT > 0) this.dmg.spawn(tmp.copy(target.pos).setY(target.y + 2.6), 'PROTECT MODE', 'v');
-      else { target.vel.addScaledVector(dir, knock); this.p.fwdSpeed *= 0.6; }
+      else { target.vel.addScaledVector(dir, knock); this.skateScale(0.6); }
       this.dmg.spawn(tmp.copy(target.pos).setY(target.y + 2), '-' + Math.round(amount), 'v');
       const vg = this.hud['fx-vignette']; vg.style.opacity = '1'; setTimeout(() => { vg.style.opacity = '0'; }, 120);
       if (target.anim.has('HitReact_Light') && this.p.atkT <= 0) target.anim.once('HitReact_Light', 0.35);
@@ -669,7 +724,8 @@ export class Game {
     this.tickTires(rawDt);
     for (const r of this.preparedRigs) tickPreparedRig(r, rawDt);
     if (this.state !== 'playing') { this.updateCamera(rawDt, true); return; }
-    const dt = Math.min(rawDt, 1 / 30);
+    let dt = Math.min(rawDt, 1 / 30);
+    if (this.slowT > 0) { this.slowT -= dt; dt *= 0.05; } // Godot hit-stop: Engine.time_scale 0.05 for the real-time window
     this.time += dt; this.stats.time += dt;
     if (this.apex === 'movie' || this.apex === 'end') { this.tickApexMovie(dt); this.input.endFrame(); return; }
     if (this.hitstop > 0) { this.hitstop -= dt; this.updateCamera(dt, false); this.input.endFrame(); return; }
@@ -733,52 +789,38 @@ export class Game {
     p.comboT = Math.max(0, p.comboT - dt);
     v.stunT = Math.max(0, v.stunT - dt);
     v.hazardCd = Math.max(0, v.hazardCd - dt);
-    // input → wish dir (camera relative)
-    let ix = (inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + inp.touchMove.x;
-    let iz = (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + inp.touchMove.y;
-    const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
-    const f = dirFromYaw(this.camYaw, tmp);
-    const wx = f.x * iz - f.z * ix, wz = f.z * iz + f.x * ix; // right = (-f.z, 0, f.x)
-    const wishLen = Math.hypot(wx, wz);
+    // ===== SPLIT-VECTOR SKATE (Godot SkatePawn._physics_split_vector + SkaterStats.tres; see skate.ts) =====
+    // W/S throttle, A/D steer relative to heading, Space / S-while-rolling brake, Shift fast gear, C power-slide -> derby whip.
     const sling = this.sling.phase !== 'none' && this.sling.phase !== 'land';
     const rage = this.rageT > 0;
-    const MAX = rage ? 7.6 : 5.0, ACC = rage ? 12 : 7.5; // 1105 Misty: way slower + deliberate steer — Dock+HD same // pace pass: was 11.5 / 21; RAGE = protect burst
-    let turn = 0;
+    const sk = this.sk, tm = inp.touchMove;
+    const pinned = this.pinnedBy(v);
+    const noInput = sling || pinned;
+    const thr = noInput ? 0 : deadzone(THREE.MathUtils.clamp((inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + tm.y, -1, 1));
+    const str = noInput ? 0 : deadzone(THREE.MathUtils.clamp((inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + tm.x, -1, 1));
     if (inp.down('Space')) p.spaceT += dt; else p.spaceT = 0;
-    p.braking = (inp.down('ShiftLeft', 'ShiftRight') || p.spaceT > 0.2) && v.grounded;
-    if (wishLen > 0.1 && !sling && p.atkT <= 0) {
-      const desired = Math.atan2(wx, wz);
-      const d = angleDiff(v.heading, desired);
-      const spd01 = Math.min(1, p.fwdSpeed / MAX);
-      const rate = p.fwdSpeed < 2.0 ? 4.8 : THREE.MathUtils.lerp(3.6, 1.7, spd01);
-      const step = THREE.MathUtils.clamp(d, -rate * dt, rate * dt);
-      v.heading += step; turn = step / dt;
-      const align = Math.cos(d);
-      if (align > 0) p.fwdSpeed += ACC * dt * align * wishLen * (v.grounded ? 1 : 0.3);
-      else p.fwdSpeed -= 14 * dt * -align; // reversing = carve-brake
-    } else {
-      p.fwdSpeed -= (v.grounded ? 1.5 : 0.2) * dt; // long glide
+    sk.speedScale = rage ? 7.6 / 5.0 : 1; // web-only RAGE: +52% top speed (was 7.6 vs 5.0)
+    sk.speedMultiplier = v.stunT > 0 ? 0.45 : 1;
+    let turn = 0;
+    this.skEv = {};
+    this.skPre = null;
+    if (pinned) { v.vel.set(0, 0, 0); v.vy = Math.min(v.vy, 0); sk.endDrift(true, false, this.skEv); sk.forwardSpeed = 0; sk.lateralSpeed = 0; }
+    else if (!sling) {
+      const h0 = v.heading;
+      this.skPre = sk.preStep(dt, { throttle: thr, steer: str, brakeHeld: inp.down('Space'), driftHeld: inp.down('KeyC'), sprint: inp.down('ShiftLeft', 'ShiftRight') }, v, v.grounded, false, this.skEv);
+      turn = angleDiff(h0, v.heading) / Math.max(dt, 1e-4);
     }
+    p.braking = sk.braking && v.grounded && !pinned && !sling;
     if (p.braking) {
-      p.fwdSpeed -= 28 * dt;
       if (v.speed > 3) {
         p.brakeSfxT -= dt; if (p.brakeSfxT <= 0) { sfx.brake(); p.brakeSfxT = 0.25; }
         const b = v.forward(tmp2).multiplyScalar(-2);
         this.particles.emit(tmp3.copy(v.pos).setY(0.1), b.add(new THREE.Vector3((Math.random() - 0.5) * 3, 2, (Math.random() - 0.5) * 3)), COL.yel, 0.12, 0.3, -9, 1);
       }
     }
-    if (this.pinnedBy(v)) { p.fwdSpeed = 0; v.vel.set(0, 0, 0); v.vy = Math.min(v.vy, 0); }
-    const stunMul = v.stunT > 0 ? 0.45 : 1;
-    p.fwdSpeed = THREE.MathUtils.clamp(p.fwdSpeed, 0, MAX * stunMul + 4);
-    if (p.fwdSpeed > MAX * stunMul) p.fwdSpeed -= 12 * dt;
+    p.fwdSpeed = sk.forwardSpeed;
     p.turn = turn;
-    // velocity tracks heading with finite grip (drift) — knockback decays through this too
-    const grip = v.grounded ? 7 : 1.2;
-    const tvx = Math.sin(v.heading) * p.fwdSpeed, tvz = Math.cos(v.heading) * p.fwdSpeed;
-    if (!sling) {
-      v.vel.x += (tvx - v.vel.x) * Math.min(1, grip * dt);
-      v.vel.z += (tvz - v.vel.z) * Math.min(1, grip * dt);
-    }
+    this.skateTurnRate = turn;
     // hop
     // 1104 vision: hop removed — Space/Shift = brake only
     // aim
@@ -807,11 +849,13 @@ export class Game {
         this.trans.ring(hit, 0xffb070, 0.3, 2.2, 0.35);
       }
       v.integrate(dt, this.world.colliders);
+      if (this.skPre) this.sk.postStep(dt, this.skPre, v.contacts, v, this.skEv);
     }
+    this.handleSkateEvents(this.skEv, dt);
     // GRIND (Soft Hyperdrive rails): lock to the bar, keep speed up, sparks
     if (v.grindBox && v.grounded) {
       const gb = v.grindBox, cx = (gb.minX + gb.maxX) / 2; v.pos.x += (cx - v.pos.x) * Math.min(1, dt * 12);
-      p.fwdSpeed = Math.max(p.fwdSpeed, 4.8); if (!this.grinding) { this.grinding = true; this.grindT = 0; sfx.hop(); }
+      this.skateMinForward(4.8); if (!this.grinding) { this.grinding = true; this.grindT = 0; sfx.hop(); }
       this.grindT += dt;
       // grind sparks: hot orange/yellow showers off the trucks
       this.sparkAcc += dt * 60; const nSp = Math.min(3, Math.floor(this.sparkAcc)); this.sparkAcc -= nSp;
@@ -834,7 +878,7 @@ export class Game {
     if (!v.anim.busy) {
       if (p.braking && v.speed > 2) v.anim.setBase('Brake');
       else if (Math.abs(turn) > 1.6 && v.speed > 3) v.anim.setBase(turn > 0 ? 'Locomotion_TurnL' : 'Locomotion_TurnR', 1);
-      else if (v.speed > 1.2) v.anim.setBase('Locomotion_Fwd', 0.6 + v.speed / MAX * 0.8);
+      else if (v.speed > 1.2) v.anim.setBase('Locomotion_Fwd', 1); // Godot FighterAnimator: Locomotion_Fwd at constant 1.0 (was 0.6 + speed/MAX*0.8)
       else v.anim.setBase('Idle_Skate');
     }
     // skate sparks at speed
@@ -852,7 +896,7 @@ export class Game {
     const p = this.p, v = this.vixen;
     if (!v.grounded && v.y > 1.6 && !this.diving) { this.startDive(); return; }
     p.atkDur = 0.3; p.atkT = p.atkDur; p.atkHit = true;
-    v.heading = angleLerp(v.heading, p.aimYaw, 0.85);
+    this.aimTurn(angleLerp(v.heading, p.aimYaw, 0.85));
     p.combo = (p.combo + 1) % 2;
     if (v.anim.has('Check_R')) v.anim.once('Check_R', 0.2);
     v.punchR = 1;
@@ -865,7 +909,7 @@ export class Game {
   private sonicCone() {
     const p = this.p, v = this.vixen;
     p.coneCd = 1.5;
-    v.heading = p.aimYaw;
+    this.aimTurn(p.aimYaw);
     const origin = tmp3.copy(v.pos).setY(v.y + 1.25);
     this.trans.cone(origin, p.aimYaw, 10.0, 0.55, 0xff1fcf, 0.5);
     const cdir = dirFromYaw(p.aimYaw, new THREE.Vector3());
@@ -897,7 +941,7 @@ export class Game {
     this.particles.burst(tmp.copy(a.pos).setY(-0.6), 30, COL.cyan, 6, 0.2, 0.8, -9, 1.5);
     this.trans.ring(tmp.copy(a.pos).setY(-1.05), 0x80e0ff, 0.3, 3, 0.7, 0.8, -1.05);
     if (a === this.vixen) {
-      a.pos.copy(this.p.lastSafe); a.pos.x = Math.min(a.pos.x, X_EDGE - 2.5); a.vel.set(0, 0, 0); this.p.fwdSpeed = 0; a.y = 0; a.vy = 0; a.grounded = true;
+      a.pos.copy(this.p.lastSafe); a.pos.x = Math.min(a.pos.x, X_EDGE - 2.5); a.vel.set(0, 0, 0); this.skateStop(); a.y = 0; a.vy = 0; a.grounded = true;
       this.p.invuln = 0;
       this.hurt(a, 15, tmp.set(-1, 0, 0), 0, { source: 'water' });
       this.p.invuln = 1.2;
@@ -930,7 +974,7 @@ export class Game {
     s.phase = 'tether'; s.t = 0; s.hit.clear(); s.dist = 0; s.firstHit = false;
     s.dir.copy(dirFromYaw(this.p.aimYaw));
     this.vixen.heading = this.p.aimYaw;
-    this.vixen.vel.multiplyScalar(0.2); this.p.fwdSpeed = 0;
+    this.vixen.vel.multiplyScalar(0.2); this.skateStop(true);
     this.worldScale = 0.25;
     this.stats.slings++;
     sfx.tether();
@@ -1425,7 +1469,7 @@ export class Game {
     const PP = ENEMY_FINISHERS.pink_pounce;
     e.state = 'pin'; e.stateT = PP.pinTime; e.pinTarget = h; e.pinTickT = 0.12; e.y = 0; e.vy = 0; e.grounded = true; e.cm.pivot.position.y = 0;
     h.vel.set(0, 0, 0);
-    if (h === this.vixen) this.p.fwdSpeed = 0;
+    if (h === this.vixen) this.skateStop();
     this.shake(0.35); sfx.impact(); this.trans.ring(h.pos, PP.color, 0.4, 3.5, 0.45);
     this.banner('PINNED!', h === this.vixen ? 'PRESS F — KAILEE CHECKS FANG OFF' : 'SHOOT (J) NEAR FANG — CHECK HER OFF KAILEE', 1.4);
   }
@@ -2195,7 +2239,7 @@ export class Game {
   diving = false; private diveH = 0;
   private startDive() {
     const v = this.vixen; this.diving = true; this.diveH = v.y;
-    v.vy = -30; this.p.fwdSpeed *= 0.35; this.fovKick = 6; sfx.tether();
+    v.vy = -30; this.skateScale(0.35); this.fovKick = 6; sfx.tether();
     this.banner('', 'DIVE!', 0.5);
     this.particles.emit(tmp3.copy(v.pos).setY(v.y + 1), tmp.set(0, 6, 0), new THREE.Color(0xffd040), 0.5, 0.4);
   }
@@ -2286,7 +2330,7 @@ export class Game {
 
   // ------------------------------------------------------------------ camera
   static readonly CAM = { groundDist: 4, airDist: 5, groundPitch: THREE.MathUtils.degToRad(12), airPitch: THREE.MathUtils.degToRad(16), height: 1.15,
-    combatRadius: 10, combatMinEnemies: 3, combatPerM: 0.12, combatMaxDist: 5.8, distDamp: 0.35, pitchDamp: 0.3, fov: 50, near: 0.15, pitch0: 0.18 };
+    combatRadius: 10, combatMinEnemies: 3, combatPerM: 0.12, combatMaxDist: 5.8, distDamp: 0.35, pitchDamp: 0.3, posDamp: 0.08, fov: 50, near: 0.15, pitch0: 0.18 };
   camDist = 4; camPitchCur = THREE.MathUtils.degToRad(12);
   updateCamera(dt: number, idle: boolean) {
     const v = this.vixen, inp = this.input, cam = this.camera;
@@ -2302,42 +2346,46 @@ export class Game {
       }
       return;
     }
-    if (inp.locked) {
-      this.camYaw -= inp.mouseDX * 0.0024;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch + inp.mouseDY * 0.0018, -0.15, 0.7);
-    }
-    let manual = false;
-    if (inp.down('ArrowLeft')) { this.camYaw += 2.4 * dt; manual = true; }
-    if (inp.down('ArrowRight')) { this.camYaw -= 2.4 * dt; manual = true; }
-    if (inp.down('ArrowUp')) this.camPitch = Math.max(-0.15, this.camPitch - dt);
-    if (inp.down('ArrowDown')) this.camPitch = Math.min(0.7, this.camPitch + dt);
-    if (!inp.locked && !manual && v.speed > 2 && this.sling.phase === 'none') this.camYaw = angleLerp(this.camYaw, v.heading, Math.min(1, dt * 1.8));
-    const fwd = dirFromYaw(this.camYaw, tmp);
-    // LOCKSTEP 1107 (Unity TraversalCameraRig, both levels incl. Hyperdrive): closer follow.
-    // ground 4 m / 12 deg, air 5 m / 16 deg, height 1.15 m (half at the look point, half on top), combat pull-back capped at 5.8 m.
+    // ===== Godot TraversalCameraRig port (close follow, SmoothDamp yaw 0.2 / dist 0.35 / pitch 0.3 / position 0.08; no mouse orbit) =====
+    // The mouse / arrow orbit is gone with the split-vector controller: the camera follows the pawn's heading, exactly like the Godot rig.
     const C = Game.CAM; const air = !v.grounded && v.y > 0.25;
     let wantDist = air ? C.airDist : C.groundDist;
-    const wantPitch = (air ? C.airPitch : C.groundPitch) + (this.camPitch - C.pitch0); // mouse/arrow pitch stays as an offset
-    // combat lock: boss or >= 3 enemies within 10 m -> frame the group, never past 5.8 m
+    const wantPitch = air ? C.airPitch : C.groundPitch;
+    let wantYaw = this.sling.phase === 'none' ? v.heading : this.camYaw;
+    // combat lock: boss or >= 3 enemies within 10 m -> frame the group (distance capped at 5.8 m) and turn toward its centre
     { let n = 0, boss = false, cx = v.pos.x, cz = v.pos.z, k = 1; const grp: Enemy[] = [];
       for (const e of this.enemies) { if (e.state === 'dead') continue; if (Math.hypot(e.pos.x - v.pos.x, e.pos.z - v.pos.z) < C.combatRadius) { n++; grp.push(e); if (e.def.kind === 'falcon') boss = true; cx += e.pos.x; cz += e.pos.z; k++; } }
       if (boss || n >= C.combatMinEnemies) { cx /= k; cz /= k; let spread = Math.hypot(v.pos.x - cx, v.pos.z - cz); for (const e of grp) spread = Math.max(spread, Math.hypot(e.pos.x - cx, e.pos.z - cz));
-        wantDist = Math.min(C.combatMaxDist, Math.max(wantDist, C.groundDist + spread * C.combatPerM * 2)); } }
-    this.camDist += (wantDist - this.camDist) * Math.min(1, dt / C.distDamp);
-    this.camPitchCur += (THREE.MathUtils.clamp(wantPitch, -0.05, 0.9) - this.camPitchCur) * Math.min(1, dt / C.pitchDamp);
+        wantDist = Math.min(C.combatMaxDist, Math.max(wantDist, C.groundDist + spread * C.combatPerM * 2));
+        const tx = cx - v.pos.x, tz = cz - v.pos.z; if (tx * tx + tz * tz > 0.25) wantYaw = Math.atan2(tx, tz); } }
+    if (!this.camInit) { this.camYaw = v.heading; this.camDist = C.groundDist; this.camPitchCur = C.groundPitch; this.camYawVel = 0; this.camDistVel = 0; this.camPitchVel = 0; this.camPosVel.set(0, 0, 0); this.camInit = true; this.camSmooth.copy(cam.position); }
+    { const y = smoothDampAngle(this.camYaw, wantYaw, this.camYawVel, 0.2, dt); this.camYaw = y[0]; this.camYawVel = y[1]; this.camYaw = Math.atan2(Math.sin(this.camYaw), Math.cos(this.camYaw)); }
+    { const d = smoothDamp(this.camDist, wantDist, this.camDistVel, C.distDamp, dt); this.camDist = d[0]; this.camDistVel = d[1]; }
+    { const pi = smoothDamp(this.camPitchCur, THREE.MathUtils.clamp(wantPitch, -0.05, 0.9), this.camPitchVel, C.pitchDamp, dt); this.camPitchCur = pi[0]; this.camPitchVel = pi[1]; }
+    const fwd = dirFromYaw(this.camYaw, tmp);
     const dist = this.camDist, pc = Math.cos(this.camPitchCur), ps = Math.sin(this.camPitchCur);
     const look = tmp3.set(v.pos.x, v.y + C.height * 0.5, v.pos.z); // lookPoint = focus + up*(groundHeight*0.5)
     const target = tmp2.set(look.x - fwd.x * dist * pc, look.y + dist * ps + C.height * 0.5, look.z - fwd.z * dist * pc);
     target.x = Math.max(target.x, X_MIN + 0.8);
-    cam.position.lerp(target, Math.min(1, dt * 9));
+    { const sp = this.camSmooth, vel = this.camPosVel;
+      const x = smoothDamp(sp.x, target.x, vel.x, C.posDamp, dt), yy = smoothDamp(sp.y, target.y, vel.y, C.posDamp, dt), z = smoothDamp(sp.z, target.z, vel.z, C.posDamp, dt);
+      sp.set(x[0], yy[0], z[0]); vel.set(x[1], yy[1], z[1]); cam.position.copy(sp); }
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     const sh = this.trauma * this.trauma;
-    if (this.camFocusT > 0 && this.camFocus) { this.camFocusT -= dt; const w = Math.min(1, this.camFocusT * 2) * 0.45; look.lerp(tmp.set(this.camFocus.pos.x, 1.2, this.camFocus.pos.z), w); }
-    cam.lookAt(look.x, look.y + C.height * 0.5, look.z); // Unity rot passes the ray through lookPoint + half height
+    let focused = false;
+    if (this.camFocusT > 0 && this.camFocus) { this.camFocusT -= dt; const w = Math.min(1, this.camFocusT * 2) * 0.45; look.lerp(tmp.set(this.camFocus.pos.x, 1.2, this.camFocus.pos.z), w); focused = true; }
+    if (focused) cam.lookAt(look.x, look.y + C.height * 0.5, look.z);
+    else { cam.rotation.order = 'YXZ'; cam.rotation.set(-this.camPitchCur, this.camYaw + Math.PI, 0); } // Godot: Basis.from_euler(-pitch, yaw) — pure yaw/pitch, no re-aim
+    // Godot shake: sin noise in camera space, strength x remaining x 0.35 (bounce / slam / whip)
+    { const left = THREE.MathUtils.clamp((this.skShake.until - this.time) / this.skShake.total, 0, 1);
+      if (left > 0) { this.skNoiseT += dt * 28; cam.translateX(Math.sin(this.skNoiseT * 1.3) * this.skShake.strength * left * 0.35); cam.translateY(Math.sin(this.skNoiseT * 1.7 + 1.1) * this.skShake.strength * left * 0.35); }
+      const o = { x: 0, y: 0 }; this.dvfx.shakeOffset(o); if (o.x || o.y) { cam.translateX(o.x); cam.translateY(o.y); } }
     if (sh > 0) { cam.position.x += (Math.random() - 0.5) * sh * 0.9; cam.position.y += (Math.random() - 0.5) * sh * 0.9; cam.rotation.z += (Math.random() - 0.5) * sh * 0.08; }
     if (cam.near !== C.near) { cam.near = C.near; cam.updateProjectionMatrix(); }
-    const fov = C.fov + this.fovKick; // Unity FOV 50 both levels (speed widen removed; transient kicks kept)
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 6); cam.updateProjectionMatrix(); }
+    const kick = this.dvfx.fovKick;
+    const fov = C.fov + this.fovKick + kick; // Unity FOV 50 both levels; whip FOV kick is added on top like TraversalCameraRig.external_fov_kick
+    if (kick > 0 || Math.abs(cam.fov - fov) <= 0.05) { if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } }
+    else { cam.fov += (fov - cam.fov) * Math.min(1, dt * 6); cam.updateProjectionMatrix(); }
   }
 
   // ------------------------------------------------------------------ HUD
@@ -2401,6 +2449,10 @@ export class Game {
       get chaos() { return g.chaos; },
       get slingPhase() { return g.sling.phase; },
       get enemyCount() { return g.enemies.filter((e) => e.state !== 'dead').length; },
+      skate: () => ({ fs: g.sk.forwardSpeed, ls: g.sk.lateralSpeed, speed: g.vixen.speed, x: g.vixen.pos.x, z: g.vixen.pos.z, y: g.vixen.y, heading: g.vixen.heading, drifting: g.sk.isDrifting, charged: g.sk.driftCharged, driftTime: g.sk.driftTime, grip: g.sk.grip, braking: g.sk.braking, bounces: g.sk.bounceCount, slams: g.sk.slamCount, roll: g.skRoll, screechStarts: g.dvfx.screechStartCount, whipFx: g.dvfx.whipFxCount, fovKick: g.dvfx.fovKick, slowT: g.slowT, shake: g.skShake.strength, camYaw: g.camYaw, fov: g.camera.fov, screeching: sfx.screeching }),
+      /** deterministic stepping for tests: advance the simulation n fixed ticks of dt seconds */
+      sim: (n: number, dt = 1 / 60) => { for (let i = 0; i < n; i++) g.update(dt); },
+      skateStats: () => g.sk.st,
       vixen: () => ({ x: g.vixen.pos.x, z: g.vixen.pos.z, speed: g.vixen.speed, hp: g.vixen.hp }),
       squad: () => [g.vixen, g.kailee, ...g.allies.map((al) => al.a)].map((a) => ({ key: a.key, x: a.pos.x, z: a.pos.z, hp: a.hp, visible: a.cm.root.visible, mesh: !a.cm.procedural, downed: !!g.allyOf(a)?.downed })),
       damageAlly: (key: string, n: number) => { const al = g.allies.find((x) => x.key === key); if (al) g.hurt(al.a, n, new THREE.Vector3(0, 0, -1), 0, { source: 'enemy' }); },

@@ -52,6 +52,7 @@ export class Sfx {
     this.skateGain = ctx.createGain(); this.skateGain.gain.value = 0;
     src.connect(this.skateFilter); this.skateFilter.connect(this.skateGain); this.skateGain.connect(this.sfxBus);
     src.start();
+    this.preloadDrift();
   }
   musicTap?: AnalyserNode; sfxTap?: AnalyserNode;
   /** RMS of the music / SFX buses right now (debug probe only). */
@@ -119,6 +120,49 @@ export class Sfx {
   lose() { [0, 0.25, 0.5].forEach((d, i) => this.tone('sawtooth', [220, 185, 147][i], [218, 183, 110][i], 0.6, 0.25, d)); }
   ui() { this.tone('square', 880, 1100, 0.06, 0.12); }
   telegraph() { this.tone('square', 1500, 1500, 0.07, 0.08); }
+
+  // ---- DriftVFX audio (Godot DriftVFXController ScreechAudio / WhipBoostAudio; same placeholder WAVs) ----
+  private samples: Record<string, AudioBuffer> = {};
+  private samplePending: Record<string, Promise<void>> = {};
+  /** probe counters for the headless tests */
+  screechStarts = 0; whipPlays = 0;
+  loadSample(name: string): Promise<void> {
+    if (name in this.samples) return Promise.resolve();
+    if (name in this.samplePending) return this.samplePending[name];
+    const c = this.ctx; if (!c) return Promise.resolve();
+    return (this.samplePending[name] = fetch(`audio/${name}.wav`).then((r) => r.arrayBuffer()).then((b) => c.decodeAudioData(b)).then((buf) => { this.samples[name] = buf; }).catch(() => { /* optional */ }));
+  }
+  preloadDrift() { this.loadSample('sfx_drift_screech_placeholder'); this.loadSample('sfx_whip_boost_placeholder'); }
+  private screechSrc: AudioBufferSourceNode | null = null; private screechGain: GainNode | null = null;
+  /** AudioStreamPlayer3D unit_size 8 attenuation: 1 / (1 + d / 8) */
+  private static att(dist: number) { return 1 / (1 + Math.max(0, dist) / 8); }
+  private static dbToGain(db: number) { return Math.pow(10, db / 20); }
+  screechStart(db: number, pitch: number, dist: number) {
+    const c = this.ctx, b = this.samples['sfx_drift_screech_placeholder']; if (!c || !b) { this.loadSample('sfx_drift_screech_placeholder'); return; }
+    this.screechStop(0);
+    const src = c.createBufferSource(); src.buffer = b; src.loop = true; src.playbackRate.value = pitch;
+    const g = c.createGain(); g.gain.value = Sfx.dbToGain(db) * Sfx.att(dist);
+    src.connect(g); g.connect(this.sfxBus); src.start();
+    this.screechSrc = src; this.screechGain = g; this.screechStarts++;
+  }
+  screechSet(db: number, pitch: number, dist: number) {
+    if (!this.screechSrc || !this.screechGain || !this.ctx) return;
+    this.screechGain.gain.setTargetAtTime(Sfx.dbToGain(db) * Sfx.att(dist), this.t, 0.02);
+    this.screechSrc.playbackRate.setTargetAtTime(pitch, this.t, 0.02);
+  }
+  screechStop(fade: number) {
+    const src = this.screechSrc, g = this.screechGain, c = this.ctx; if (!src || !g || !c) return;
+    this.screechSrc = null; this.screechGain = null;
+    if (fade > 0) { g.gain.cancelScheduledValues(this.t); g.gain.setValueAtTime(g.gain.value, this.t); g.gain.linearRampToValueAtTime(0.0001, this.t + fade); try { src.stop(this.t + fade + 0.02); } catch { /* */ } }
+    else { try { src.stop(); } catch { /* */ } }
+  }
+  get screeching() { return !!this.screechSrc; }
+  whip(pitch: number, dist: number) {
+    const c = this.ctx, b = this.samples['sfx_whip_boost_placeholder']; if (!c || !b) { this.loadSample('sfx_whip_boost_placeholder'); return; }
+    const src = c.createBufferSource(); src.buffer = b; src.playbackRate.value = pitch;
+    const g = c.createGain(); g.gain.value = Sfx.dbToGain(-6) * Sfx.att(dist);
+    src.connect(g); g.connect(this.sfxBus); src.start(); this.whipPlays++;
+  }
 
   setSkate(speed01: number, grounded: boolean) {
     if (!this.skateGain || !this.ctx || !this.skateFilter) return;

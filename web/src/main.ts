@@ -191,7 +191,7 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.1);
   if (!game) return;
-  game.update(dt);
+  if (!(window as any).__gmHold) game.update(dt); // __gmHold: headless tests step the sim themselves via __gm.sim()
   renderer.info.reset();
   if (game.state !== 'title') game.dmg.update(dt, camera, window.innerWidth, window.innerHeight);
   if (quality === 'HIGH' && composer) composer.render(dt); else renderer.render(scene, camera);

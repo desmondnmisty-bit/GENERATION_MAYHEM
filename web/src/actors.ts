@@ -83,6 +83,8 @@ export class Actor {
   cm: CharModel; anim: Anim;
   flashT = 0; staggerT = 0; hazardCd = 0; invulnT = 0; stunT = 0;
   lean = 0; squash = 0; bob = 0;
+  /** when set, replaces the turn-rate lean (rad about the forward axis; Vixen's SkaterWheelDriver roll) */
+  leanOverride: number | null = null;
   armDown = 1.05; punchL = 0; punchR = 0; armSpread = 0;
   grounded = true;
   key: CharKey;
@@ -101,7 +103,12 @@ export class Actor {
   /** integrate velocity + vertical, resolve against boxes */
   grindBox: Box | null = null;
   private rampVy = 0;
+  /** wall normals (pointing away from the wall) hit during the last integrate() — read by the skate controller for bounce / slam */
+  contacts: { nx: number; nz: number }[] = [];
+  /** share of the wall-normal speed removed on contact: 1.3 (legacy web: 30% rebound), 1.0 = pure slide (Godot move_and_slide) */
+  wallSlide = 1.3;
   integrate(dt: number, boxes: Box[]) {
+    this.contacts.length = 0;
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
     // rideable floor (Soft Hyperdrive ramps / kickers / funbox tops / grind rails)
     let fl = 0; this.grindBox = null;
@@ -136,7 +143,7 @@ export class Actor {
           const nx = dx / d, nz = dz / d;
           this.pos.x += nx * push; this.pos.z += nz * push;
           const vn = this.vel.x * nx + this.vel.z * nz;
-          if (vn < 0) { this.vel.x -= vn * nx * 1.3; this.vel.z -= vn * nz * 1.3; this.onWallHit(-vn); }
+          if (vn < 0) { this.vel.x -= vn * nx * this.wallSlide; this.vel.z -= vn * nz * this.wallSlide; this.contacts.push({ nx, nz }); this.onWallHit(-vn); }
         } else {
           // centre inside box: push out along the shallowest axis
           const l = this.pos.x - b.minX, r = b.maxX - this.pos.x, f = this.pos.z - b.minZ, k = b.maxZ - this.pos.z;
@@ -146,7 +153,10 @@ export class Actor {
         }
       }
     }
-    if (this.pos.x < X_MIN + this.radius) { this.pos.x = X_MIN + this.radius; if (this.vel.x < 0) this.vel.x *= -0.3; }
+    if (this.pos.x < X_MIN + this.radius) {
+      this.pos.x = X_MIN + this.radius;
+      if (this.vel.x < 0) { this.contacts.push({ nx: 1, nz: 0 }); this.vel.x *= this.wallSlide === 1 ? 0 : -0.3; }
+    }
   }
   onLand() {}
   onWallHit(_impact: number) {}
@@ -156,7 +166,8 @@ export class Actor {
     const r = this.cm.root;
     r.position.set(this.pos.x, this.y + this.bob, this.pos.z);
     r.rotation.y = this.heading;
-    this.lean += (THREE.MathUtils.clamp(-turnRate * this.speed * 0.035, -0.4, 0.4) - this.lean) * Math.min(1, dt * 8);
+    if (this.leanOverride !== null) this.lean = this.leanOverride;
+    else this.lean += (THREE.MathUtils.clamp(-turnRate * this.speed * 0.035, -0.4, 0.4) - this.lean) * Math.min(1, dt * 8);
     this.cm.pivot.rotation.z = this.lean;
     this.squash = Math.max(0, this.squash - dt * 5);
     const s = 1 - this.squash * 0.18;

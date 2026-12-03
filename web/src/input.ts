@@ -67,7 +67,7 @@ export class Input {
     stick.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of Array.from(e.changedTouches)) if (t.identifier === sid) upd(t); }, { passive: false });
     const end = (e: TouchEvent) => { for (const t of Array.from(e.changedTouches)) if (t.identifier === sid) { sid = null; this.touchMove.x = 0; this.touchMove.y = 0; knob.style.transform = ''; } };
     stick.addEventListener('touchend', end); stick.addEventListener('touchcancel', end);
-    const map: Record<string, string> = { punch: 'KeyJ', cone: 'KeyK', sling: 'KeyL', jump: 'Space' };
+    const map: Record<string, string> = { punch: 'KeyJ', cone: 'KeyK', sling: 'KeyL', jump: 'Space', drift: 'KeyC' };
     document.querySelectorAll<HTMLButtonElement>('#tbtns button').forEach((b) => {
       const code = map[b.dataset.k || ''];
       b.addEventListener('touchstart', (e) => { e.preventDefault(); this.pressed.add(code); this.keys.add(code); }, { passive: false });
