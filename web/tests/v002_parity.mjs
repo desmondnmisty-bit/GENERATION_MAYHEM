@@ -90,8 +90,6 @@ check(sk.chirps === 1, `T11 hard brake fires one chirp (count ${sk.chirps})`);
 await sim(60); await K('Space', false); await sim(20);
 sk = await page.evaluate(() => window.__gm.skid());
 check(!sk.playing && sk.starts === 1, `T11 skid loop fades out after the stop (playing ${sk.playing}, count ${sk.starts})`);
-const map = await page.evaluate(async () => { const m = await import('/assets/' + [...document.scripts].map((s) => s.src).find((s) => /index-/.test(s)).split('/assets/')[1]).catch(() => null); void m; return null; });
-void map;
 check(errs.length === 0, `no console errors (${errs.length}) ${errs.slice(0, 3).join(' | ')}`);
 check(bad.length === 0, `no HTTP >= 400 (${bad.length}) ${bad.slice(0, 3).join(' | ')}`);
 // ---- stills
