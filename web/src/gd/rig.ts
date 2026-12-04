@@ -78,16 +78,23 @@ export async function hangWarRig(key: string, f: Fighter, root: THREE.Group, lea
 }
 
 /** IronRoseBrute: IRS_02 under MeshRoot, scaled to model_height 1.8 and centred on XZ, feet on Y=0. No clips ship with it. */
-export async function hangBrute(f: Fighter, lean: THREE.Group): Promise<RigHandle> {
-  const g = await loadGltf('gd/enemies/IRS_02_LOD0.glb');
-  const inst = g.scene; const meshRoot = new THREE.Group(); meshRoot.name = 'MeshRoot'; lean.add(meshRoot); meshRoot.add(inst);
+export async function hangBrute(f: Fighter, lean: THREE.Group): Promise<RigHandle> { return hangFitted('gd/enemies/IRS_02_LOD0.glb', 1.8, f, lean); }
+
+const fittedCache = new Map<string, Promise<THREE.Object3D>>();
+/** WorldPropHang.fit_bottom_center(mesh_root, inst, height, Fit.HEIGHT) under a MeshRoot (Pink Vipers, Slither, brutes).
+ *  GLBs are parsed once; each instance clones the hierarchy and its materials (per-fighter hit flash). */
+export async function hangFitted(url: string, height: number, f: Fighter, lean: THREE.Group): Promise<RigHandle> {
+  let p = fittedCache.get(url); if (!p) { p = loadGltf(url).then((g) => g.scene); fittedCache.set(url, p); }
+  const src = await p; const inst = src.clone(true);
+  inst.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) me.material = Array.isArray(me.material) ? me.material.map((m) => m.clone()) : me.material.clone(); });
+  const meshRoot = new THREE.Group(); meshRoot.name = 'MeshRoot'; lean.add(meshRoot); meshRoot.add(inst);
   // Godot faces -Z; web root carries +PI, so turn the instance holder by PI like the rigs
-  meshRoot.rotation.y = Math.PI;
+  meshRoot.rotation.set(0, Math.PI, 0, 'YXZ');
   inst.updateMatrixWorld(true); meshRoot.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(meshRoot.matrixWorld).invert(); const box = new THREE.Box3(); const tmp = new THREE.Box3();
   inst.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.geometry.computeBoundingBox(); tmp.copy(me.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, me.matrixWorld)); box.union(tmp); } });
-  const s = 1.8 / Math.max(1e-4, box.max.y - box.min.y); const c = box.getCenter(new THREE.Vector3());
-  inst.scale.setScalar(s); inst.position.set(-c.x * s, -box.min.y * s, -c.z * s);
+  const s = height / Math.max(1e-4, box.max.y - box.min.y); const c = box.getCenter(new THREE.Vector3());
+  inst.applyMatrix4(new THREE.Matrix4().makeScale(s, s, s).setPosition(-c.x * s, -box.min.y * s, -c.z * s)); // pre * inst.transform
   const mats: THREE.Material[] = [];
   inst.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.castShadow = true; me.receiveShadow = true; const arr = Array.isArray(me.material) ? me.material : [me.material]; for (const mm of arr) { addFlash(mm); mats.push(mm); } } });
   f.setFlash = (v, col) => { for (const mm of mats) { const u = (mm as FlashMat).userData; if (u.flash) { u.flash.value = v; u.flashColor.value.copy(col); } } };

@@ -2,7 +2,7 @@
 // stretch mode canvas_items / aspect expand: scale = min(W/1920, H/1080) and the root grows on the long axis.
 // _at(anchor, pivot, pos, size) uses a bottom-up Y, so every box here is placed with CSS left/bottom.
 import * as THREE from 'three';
-import { GameFlow, InputConfig, clamp } from './core';
+import { GameFlow, InputConfig, clamp, mistSlowAt } from './core';
 import type { SkatePawn } from './pawn';
 import type { AllyAI } from './ai';
 import type { MatchDirector, ShatterSlingshot, MomsChaosMeter, SlingshotFinisher } from './match';
@@ -16,8 +16,10 @@ const HELP = '<b>CONTROLS</b>  (H hides this · Esc / Start: pause + rebind)<br>
 
 export class MatchHUD {
   root: HTMLDivElement; private els: Record<string, HTMLElement> = {}; showHelp = true; endShown = false; specialUntil = 0;
-  constructor(public container: HTMLElement, public director: MatchDirector, public vixen: SkatePawn, public stub: ShatterSlingshot, public finisher: SlingshotFinisher, public chaos: MomsChaosMeter, public allies: AllyAI[], public brutesAlive: () => number, public onRetry: () => void) {
-    loadFonts();
+  /** MatchHUD.hyperdrive: help line, PINK VIPERS count, loss text */
+  hyperdrive = false; vipersAlive: () => number = () => 0; private vigA = 0;
+  constructor(public container: HTMLElement, public director: MatchDirector, public vixen: SkatePawn, public stub: ShatterSlingshot, public finisher: SlingshotFinisher, public chaos: MomsChaosMeter, public allies: AllyAI[], public brutesAlive: () => number, public onRetry: () => void, hyperdrive = false) {
+    this.hyperdrive = hyperdrive; loadFonts();
     this.root = document.createElement('div'); this.root.className = 'gdhud'; container.appendChild(this.root);
     this.build();
   }
@@ -83,7 +85,7 @@ export class MatchHUD {
     const bb = document.createElement('div'); bb.className = 'b'; bb.style.inset = '0'; bb.style.background = `url(${UI}GMUI_Ribbon.png) 0 0 / 100% 100%`; bb.style.display = 'none'; ban.appendChild(bb); E.banBack = bb;
     E.banner = this.label(ban, '', 58, [1, 1, 1]);
     const sp = this.at(R, 0.5, 0.5, 0.5, 0.5, 0, 60, 1200, 80, 'SpecialBanner'); E.special = this.label(sp, '', 64, KAILEE_BLUE); setFont(E.special, 'GMCinzel'); E.special.style.display = 'none';
-    const help = this.at(R, 0, 1, 0, 1, 18, -18, 620, 320, 'Help'); const h = document.createElement('div'); h.className = 'rich'; h.style.fontSize = '16px'; h.innerHTML = HELP; help.appendChild(h); E.help = h;
+    const help = this.at(R, 0, 1, 0, 1, 18, -18, 620, 320, 'Help'); const h = document.createElement('div'); h.className = 'rich'; h.style.fontSize = '16px'; h.innerHTML = this.hyperdrive ? HELP.replace('Iron Rose Syndicate Brutes. Stay with your family.', 'Skate into clutter: CLUTTER SMASH. Pink Vipers to the Apex; only the Slingshot finishes Slither.') : HELP; help.appendChild(h); E.help = h;
     E.count = this.label(this.at(R, 1, 1, 1, 1, -24, -24, 420, 30, 'Count'), '', 20, [1, 0.45, 0.75], 'right');
     const ret = document.createElement('div'); ret.className = 'b'; ret.style.width = '70px'; ret.style.height = '70px'; ret.style.display = 'none'; R.appendChild(ret); E.reticle = ret;
     tinted('GMUI_Reticle_Corner', [1, 0.3, 0.3, 1]).then((u) => {
@@ -118,7 +120,7 @@ export class MatchHUD {
     if (this.director.hasLine()) { const c = this.speakerColor(this.director.currentSpeaker); E.subtitle.innerHTML = `<span style="color:${css(c[0], c[1], c[2])}"><b>${esc(this.director.currentSpeaker)}:</b></span> ${esc(this.director.currentText)}`; E.subBack.style.display = ''; }
     else { E.subtitle.textContent = ''; E.subBack.style.display = 'none'; }
     const showB = GameFlow.now < this.director.bannerUntil; E.banner.textContent = showB ? this.director.bannerText : ''; E.banBack.style.display = showB ? '' : 'none';
-    const alive = this.brutesAlive(); E.count.textContent = alive > 0 ? `IRON ROSE SYNDICATE: ${alive}` : '';
+    const alive = this.brutesAlive(), vipers = this.vipersAlive(); E.count.textContent = vipers > 0 ? `PINK VIPERS: ${vipers}` : alive > 0 ? `IRON ROSE SYNDICATE: ${alive}` : '';
     // reticle
     const lt = cb.lockTarget;
     if (!lt || !lt.isAlive()) E.reticle.style.display = 'none';
@@ -127,12 +129,13 @@ export class MatchHUD {
       if (v.z > 0) E.reticle.style.display = 'none';
       else { const n = wp.project(cam); const s = Math.min(vw / 1920, vh / 1080); const x = (n.x * 0.5 + 0.5) * vw / s, y = (-n.y * 0.5 + 0.5) * vh / s; E.reticle.style.display = ''; E.reticle.style.left = x - 35 + 'px'; E.reticle.style.top = y - 35 + 'px'; }
     }
-    E.vignette.style.opacity = '0'; void dt;
+    const slow = mistSlowAt(this.vixen.pos, true); const tgt = slow < 0.99 ? 0.28 : 0, st = dt * 1.5;
+    this.vigA = Math.abs(tgt - this.vigA) <= st ? tgt : this.vigA + Math.sign(tgt - this.vigA) * st; E.vignette.style.opacity = String(this.vigA);
     if (this.director.isOver() && !this.endShown) {
       this.endShown = true; E.end.style.display = ''; const won = this.director.state === MatchState.WON;
       E.endTitle.textContent = won ? 'KNOCKOUT!' : 'THE FAMILY IS DOWN'; const c = won ? SHATTER_ORANGE : VIXEN_RED; E.endTitle.style.color = css(c[0], c[1], c[2]);
       const t = Math.floor(this.director.matchTime);
-      E.endSub.textContent = won ? `The family takes the match.  Time ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : 'Vixen, Kailee, Brianna and Payton all went down. The Iron Rose Syndicate takes this one.';
+      E.endSub.textContent = won ? `The family takes the match.  Time ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : 'Vixen, Kailee, Brianna and Payton all went down. ' + (this.hyperdrive ? 'Slither and the Pink Vipers take' : 'The Iron Rose Syndicate takes') + ' this one.';
     }
   }
 }

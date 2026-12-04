@@ -4,7 +4,7 @@
 // wiring, contacts) follows skate_pawn.gd here.
 import * as THREE from 'three';
 import { SkateState, type SkateEvents, type WallContact } from '../skate';
-import { Fighter, GameFlow, SignalBus, InputConfig, CombatQuery, DamageInfo, Team, Role, Health, flat, yawFor, fwdOfYaw, clamp, type WorldLike } from './core';
+import { Fighter, GameFlow, SignalBus, InputConfig, CombatQuery, DamageInfo, Team, Role, Health, flat, yawFor, fwdOfYaw, clamp, mistSlowAt, type WorldLike } from './core';
 import { LAYER } from './physics';
 import type { GdWorld, GrindRail, Breakable } from './world';
 
@@ -203,7 +203,7 @@ export class SkaterTraversal {
 export class AttackDef {
   constructor(public name: string, public anim: string, public damage: number, public windup: number, public recovery: number, public radius: number, public reach: number, public knockForce: number, public knockUp: number, public stun: number, public shove: boolean) {}
   clone() { return new AttackDef(this.name, this.anim, this.damage, this.windup, this.recovery, this.radius, this.reach, this.knockForce, this.knockUp, this.stun, this.shove); }
-  scaled(dmg: number, spd: number) { const a = this.clone(); a.damage *= dmg; a.windup /= Math.max(0.01, spd); a.recovery /= Math.max(0.01, spd); return a; }
+  scaled(dmg: number, spd: number) { const a = this.clone(); a.damage *= dmg; a.windup *= spd; a.recovery *= spd; return a; } // attack_def.gd scaled()
 }
 enum Buf { NONE, LIGHT, HEAVY, CHECK }
 export interface SynergyLike { contributeSynergyOnHitOrAssist(): void }
@@ -222,6 +222,12 @@ export class VixenCombat {
   constructor(public pawn: SkatePawn, public traversal: SkaterTraversal, public health: Health) {
     health.modifier = (d) => this.blockModifier(d);
   }
+  private base: { light: AttackDef[]; heavy: AttackDef[]; check: AttackDef; slam: number } | null = null;
+  /** Round loadout (UpgradeApplier): damage and speed scale every chain. */
+  applyLoadout(dmg: number, spd: number, slamMul: number) {
+    if (!this.base) this.base = { light: this.light.map((a) => a.clone()), heavy: this.heavy.map((a) => a.clone()), check: this.check.clone(), slam: this.slamDamage };
+    this.light = this.base.light.map((a) => a.scaled(dmg, spd)); this.heavy = this.base.heavy.map((a) => a.scaled(dmg, spd)); this.check = this.base.check.scaled(dmg, spd); this.slamDamage = this.base.slam * slamMul;
+  }
   isAttacking() { return GameFlow.now < this.busyUntil; }
   private blockModifier(d: DamageInfo) {
     if (!this.isBlocking || d.unblockable) return 1;
@@ -237,7 +243,7 @@ export class VixenCombat {
     this.tickLock();
     const was = this.isBlocking;
     this.isBlocking = !stunned && !this.isAttacking() && InputConfig.held('block') && this.traversal.state === TState.GROUND;
-    p.speedMultiplier = this.isBlocking ? 0.5 : 1;
+    p.speedMultiplier = (this.isBlocking ? 0.5 : 1) * mistSlowAt(p.pos, true);
     if (this.isBlocking && !was) p.animator?.play('Block', 0.4);
     if (InputConfig.pressed('light_attack')) { this.buffered = Buf.LIGHT; this.bufferUntil = GameFlow.now + this.inputBuffer; }
     if (InputConfig.pressed('heavy_attack') && !InputConfig.heldOnGamepad('block')) { this.buffered = Buf.HEAVY; this.bufferUntil = GameFlow.now + this.inputBuffer; }

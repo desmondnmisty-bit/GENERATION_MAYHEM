@@ -1,7 +1,7 @@
 // Dockyard match systems: FxUtil (scripts/match/fx_util.gd), ShatterSlingshot stub, MomsChaosMeter, TrickChaosGain,
 // SlingshotFinisher gate, MedPickup, SharedFallRecovery and MatchDirector (brutes-only Dockyard mode).
 import * as THREE from 'three';
-import { GameFlow, SignalBus, Timers, InputConfig, CombatQuery, Team, Hooks, clamp, gcol, type Fighter } from './core';
+import { GameFlow, SignalBus, Timers, Tasks, InputConfig, CombatQuery, DamageInfo, Team, Hooks, clamp, gcol, flat, yawFor, smoothstep, type Fighter } from './core';
 import type { SkatePawn } from './pawn';
 import type { AllyAI } from './ai';
 
@@ -39,7 +39,18 @@ export class Fx {
     const mi = this.add(this.torusGeo, this.mat(c, 3, true, 0.8), 0); mi.position.copy(at); mi.scale.setScalar(from); let t = 0;
     this.processList.push((dt) => { t += dt; const u = clamp(t / seconds, 0, 1); const e = 1 - Math.pow(1 - u, 3); mi.scale.setScalar(from + (to - from) * e); if (u >= 1) { mi.removeFromParent(); return false; } return true; });
   }
-  process(dt: number) { this.processList = this.processList.filter((f) => f(dt)); }
+  /** FxUtil.beam: hidden unit box (emission 2) sized by setBeam */
+  beam(c: THREE.Color, width: number) { const mi = this.add(this.boxGeo, this.mat(c, 2), 0); mi.userData.beamWidth = width; mi.visible = false; return mi; }
+  setBeam(mi: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) {
+    const w = mi.userData.beamWidth ?? 0.2; const d = b.clone().sub(a); if (d.lengthSq() < 0.0001) { mi.visible = false; return; }
+    mi.visible = true; const z = d.clone().normalize(); const up = Math.abs(z.y) < 0.98 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const r = new THREE.Matrix4().lookAt(z, new THREE.Vector3(), up);
+    // Basis.scaled() is a GLOBAL scale (rows * scale), exactly like FxUtil.set_beam
+    const m = new THREE.Matrix4().makeScale(w, w, d.length()).multiply(r); const mid = a.clone().add(b).multiplyScalar(0.5); m.setPosition(mid);
+    mi.matrixAutoUpdate = false; mi.matrix.copy(m); mi.matrixWorldNeedsUpdate = true;
+  }
+
+  process(dt: number) { const cur = this.processList; this.processList = []; const keep = cur.filter((f) => f(dt)); this.processList = keep.concat(this.processList); }
   clear() { this.processList = []; }
 }
 
@@ -87,10 +98,17 @@ export class TrickChaosGain {
   }
 }
 
-// ---------------------------------------------------------------- SlingshotFinisher (gate only: the Dockyard has no boss)
+// ---------------------------------------------------------------- SlingshotFinisher (scripts/match/slingshot_finisher.gd)
+/** Mom's Chaos full -> F / Y -> Vixen plants, Kailee skates onto the tether, Kailee is fired at the boss.
+ *  The Dockyard has no boss, so the gate reads NO TARGET there. */
+export interface SlingshotBoss extends Fighter { applySlingshot(dir: THREE.Vector3): void }
 export class SlingshotFinisher {
-  busy = false; gateReason = ''; maxRange = 22; boss: Fighter | null = null;
-  constructor(public director: MatchDirector, public vixen: SkatePawn, public kailee: AllyAI, stub: ShatterSlingshot) { stub.plantGate = () => this.gate(); }
+  busy = false; gateReason = ''; maxRange = 22; flightSpeed = 30; impactRadius = 2.5; boss: SlingshotBoss | null = null; fx: Fx | null = null;
+  nav: { closestPoint(p: THREE.Vector3): THREE.Vector3 } | null = null;
+  private flying = false; private token = 0;
+  constructor(public director: MatchDirector, public vixen: SkatePawn, public kailee: AllyAI, stub: ShatterSlingshot) {
+    stub.plantGate = () => this.gate(); stub.onPlantStarted.push(() => this.onPlantStarted()); stub.onLaunchAccepted.push(() => this.onLaunchAccepted());
+  }
   gate() {
     let r = '';
     if (this.director.state !== MatchState.FIGHTING) r = 'WAIT FOR THE BELL';
@@ -99,9 +117,60 @@ export class SlingshotFinisher {
     else if (this.kailee.pinned) r = 'KAILEE IS LOCKED';
     else if (!this.vixen.health.isAlive()) r = 'VIXEN IS DOWN';
     else if (!this.boss || !this.boss.health.isAlive()) r = 'NO TARGET';
+    else if (flat(this.boss.pos.clone().sub(this.vixen.pos)).length() > this.maxRange) r = 'GET CLOSER';
     this.gateReason = r; return r === '';
   }
   process() { this.gate(); }
+  private onPlantStarted() {
+    this.busy = true; SignalBus.emit('say', 'Vixen', 'Kailee. Tether. NOW.');
+    this.vixen.combat.combatLocked = true;
+    if (this.boss) { const d = flat(this.boss.pos.clone().sub(this.vixen.pos)); if (d.lengthSq() > 0.01) this.vixen.yaw = yawFor(d.normalize()); }
+    this.vixen.animator?.play('Shatter_Plant', 0.6);
+    this.kaileeToTether(++this.token);
+  }
+  private kaileeToTether(token: number) {
+    const k = this.kailee, v = this.vixen; k.scripted = true; k.agentEnabled = false;
+    const from = k.pos.clone(); let t = 0; const dur = 0.4;
+    Tasks.process((dt) => {
+      if (!(t < dur && token === this.token)) {
+        Timers.after(1.2, () => { if (token === this.token && this.busy && !this.flying) this.finish(); });
+        return false;
+      }
+      t += dt; const to = v.pos.clone().addScaledVector(v.forward(), 1.1);
+      k.pos.copy(from).lerp(to, smoothstep(0, 1, t / dur)); k.yaw = v.yaw; return true;
+    });
+  }
+  private onLaunchAccepted() { this.flight(++this.token); }
+  private flight(token: number) {
+    this.flying = true; const k = this.kailee, boss = this.boss;
+    if (!boss) { this.finish(); return; }
+    k.scripted = true; k.agentEnabled = false; const wasInv = k.health.invulnerable; k.health.invulnerable = true;
+    SignalBus.emit('say', 'Kailee', boss.health.normalized() <= 0.1001 ? 'Say bye!' : 'SHATTER-SLINGSHOT!');
+    const trail = this.fx?.beam(gcol(0.25, 0.55, 1), 0.5) ?? null; const start = k.pos.clone().add(new THREE.Vector3(0, 0.5, 0)); let t = 0;
+    const impact = () => {
+      trail?.removeFromParent();
+      let dir = flat(boss.pos.clone().sub(start)).normalize(); if (dir.lengthSq() < 0.01) dir = this.vixen.forward();
+      this.fx?.sphere(boss.pos.clone().add(new THREE.Vector3(0, 1, 0)), 3.5, gcol(0.3, 0.6, 1), 0.35, 3, true, null, 0.6);
+      boss.applySlingshot(dir);
+      const info = DamageInfo.make(50, k, 'slingshot_splash'); info.origin.copy(boss.pos).sub(dir); info.knockForce = 10; info.knockUp = 2; info.stun = 0.6; info.shove = true;
+      CombatQuery.strike(boss, Team.FAMILY, boss.pos.clone(), this.impactRadius, info, [], [boss.health], false);
+      let land = k.pos.clone().addScaledVector(dir, -2.5); const np = this.nav?.closestPoint(land); if (np && np.distanceTo(land) < 6) land = np;
+      const from = k.pos.clone(); let u = 0;
+      Tasks.process((dt) => {
+        if (u >= 0.45) { k.pos.copy(land); k.health.invulnerable = wasInv; k.stun(0.2); this.finish(); return false; }
+        u += dt; const kk = clamp(u / 0.45, 0, 1); const q = from.clone().lerp(land, kk); q.y += 8 * kk * (1 - kk); k.pos.copy(q); return true;
+      });
+    };
+    Tasks.process((dt) => {
+      if (!(t < 1.5 && token === this.token)) { impact(); return false; }
+      t += dt; const target = boss.pos.clone().add(new THREE.Vector3(0, 1, 0));
+      const p = k.pos.clone(); const d = target.clone().sub(p); const step = this.flightSpeed * dt; if (d.length() <= step) p.copy(target); else p.addScaledVector(d.normalize(), step);
+      k.snapFace(target); k.pos.copy(p); if (trail) this.fx!.setBeam(trail, start, p);
+      if (p.distanceToSquared(target) < 1.4 * 1.4) { impact(); return false; }
+      return true;
+    });
+  }
+  private finish() { this.flying = false; this.busy = false; this.kailee.scripted = false; this.kailee.agentEnabled = true; this.vixen.combat.combatLocked = false; }
 }
 
 // ---------------------------------------------------------------- MedPickup
@@ -139,13 +208,21 @@ export class MatchDirector {
   currentSpeaker = ''; currentText = ''; lineUntil = 0; lines: [string, string][] = []; nextMed = 0; medInterval = 30;
   finisher: SlingshotFinisher | null = null; onRetry: () => void = () => {}; onOver: ((won: boolean) => void)[] = [];
   spawnBrutes: () => void = () => {}; spawnMed: (at: THREE.Vector3) => void = () => {};
+  hyperdriveMode = false; medBotDrops = true; private onceKeys = new Set<string>();
   private offs: (() => void)[] = [];
   constructor(public vixen: SkatePawn, public kailee: AllyAI, public brianna: AllyAI, public payton: AllyAI) {
     for (const f of [vixen, kailee, brianna, payton]) this.family.push(f.health);
     this.offs.push(SignalBus.on('say', (s: string, t: string) => this.enqueue(s, t)), SignalBus.on('banner', (t: string, s: number) => this.setBanner(t, s)), SignalBus.on('fighter_downed', (h: any) => this.onDowned(h)));
   }
+  /** One-shot barks: false the first time a key is used, true after. */
+  saidOnce(key: string) { if (this.onceKeys.has(key)) return true; this.onceKeys.add(key); return false; }
   start() {
     this.nextMed = GameFlow.now + this.medInterval;
+    if (this.hyperdriveMode) {
+      this.setState(MatchState.FIGHTING); this.setBanner('HYPERDRIVE', 2);
+      SignalBus.emit('say', 'Payton', 'Hyperdrive. Pink Vipers all the way to the Apex.'); SignalBus.emit('say', 'Vixen', 'Stay on my wheels, girls.');
+      return;
+    }
     // dock_brutes_only: FIGHTING at once, brutes spawned deferred, banner 2 s
     this.setState(MatchState.FIGHTING); Timers.after(0, () => this.spawnBrutes()); this.setBanner('IRON ROSE SYNDICATE', 2);
   }
@@ -161,7 +238,7 @@ export class MatchDirector {
     if (this.state !== MatchState.FIGHTING) return;
     this.matchTime += dt;
     if (this.family.every((h) => !h.isAlive())) this.lose();
-    if (GameFlow.now >= this.nextMed) {
+    if (this.medBotDrops && GameFlow.now >= this.nextMed) {
       this.nextMed = GameFlow.now + this.medInterval;
       const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 4;
       this.spawnMed(this.vixen.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r))); SignalBus.emit('say', 'Med Bot', 'Patch kit down!');
@@ -175,6 +252,9 @@ export class MatchDirector {
     else SignalBus.emit('say', h.displayName, "I'm down! Check me up!");
     if (up === 1) SignalBus.emit('say', 'Ref Bot', 'One fighter left standing!');
   }
+  /** VictoryController.victory (boss KO) -> the family wins. */
+  retry() { this.onRetry(); } // GameFlow.reload_fight()
+  win() { if (this.isOver()) return; this.setState(MatchState.WON); this.setBanner('KNOCKOUT!', 4); for (const f of this.onOver) f(true); }
   private lose() { this.setState(MatchState.LOST); this.setBanner('THE FAMILY IS DOWN', 4); for (const f of this.onOver) f(false); }
   setBanner(t: string, s: number) { this.bannerText = t; this.bannerUntil = GameFlow.now + s; }
   private enqueue(s: string, t: string) {

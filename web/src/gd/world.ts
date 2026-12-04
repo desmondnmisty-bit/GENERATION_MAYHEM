@@ -15,7 +15,8 @@ export function xfMatrix(xf: number[]) {
   m.set(xf[0], xf[3], xf[6], xf[9], xf[1], xf[4], xf[7], xf[10], xf[2], xf[5], xf[8], xf[11], 0, 0, 0, 1);
   return m;
 }
-export const nodeRef = (v: any): string | null => (typeof v === 'string' && v.startsWith('node:/root/Dockyard/') ? v.slice('node:/root/Dockyard/'.length) : null);
+/** "node:/root/<SceneRoot>/a/b" -> "a/b" (Dockyard, Hyperdrive_L2, ...) */
+export const nodeRef = (v: any): string | null => { if (typeof v !== 'string') return null; const m = /^node:\/root\/[^/]+\/(.+)$/.exec(v); return m ? m[1] : null; };
 const v3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 // ---------------------------------------------------------------- Area3D triggers (body_entered / body_exited)
@@ -92,7 +93,7 @@ export interface ScriptHost { kind: string; [k: string]: any }
 export class GdWorld {
   data!: WorldData; col = new CollisionWorld(); scene = new THREE.Group(); root: THREE.Object3D | null = null;
   byPath = new Map<string, NodeData>(); objByPath = new Map<string, THREE.Object3D>(); meshesUnder = (p: string) => this.allMeshes.filter((m) => m.userData.gdPath === p || (m.userData.gdPath as string).startsWith(p + '/'));
-  allMeshes: THREE.Mesh[] = []; areas: Area[] = []; rails: GrindRail[] = []; dithers: ContainerDitherFade[] = []; breakables: Breakable[] = []; oils: ToxicOil[] = []; cranes: CraneHazard[] = [];
+  allMeshes: THREE.Mesh[] = []; zones: HyperdriveZoneTrigger[] = []; areas: Area[] = []; rails: GrindRail[] = []; dithers: ContainerDitherFade[] = []; breakables: Breakable[] = []; oils: ToxicOil[] = []; cranes: CraneHazard[] = [];
   bodyHost = new Map<number, ScriptHost>(); wallRideBodies = new Set<number>(); ditherOfBody = new Map<number, ContainerDitherFade>();
   materials = new Map<string, THREE.Material>(); waterMats: THREE.ShaderMaterial[] = []; uTime = { value: 0 };
   fighters: () => Fighter[] = () => Registry.fighters;
@@ -102,7 +103,7 @@ export class GdWorld {
   yawOf(p: string) { const n = this.byPath.get(p); if (!n?.xf) return 0; return yawFor(new THREE.Vector3(-n.xf[6], 0, -n.xf[8])); }
   forwardOf(p: string) { const n = this.byPath.get(p)!; return new THREE.Vector3(-n.xf![6], -n.xf![7], -n.xf![8]).normalize(); }
 
-  async load(base = 'dockyard/', onProgress?: (f: number) => void) {
+  async load(base = 'dockyard/', onProgress?: (f: number) => void, glb = 'gm_dockyard_world.glb') {
     const [data, tris] = await Promise.all([
       fetch(base + 'world_data.json').then((r) => r.json()) as Promise<WorldData>,
       fetch(base + 'world_tris.bin').then((r) => r.arrayBuffer()),
@@ -110,7 +111,7 @@ export class GdWorld {
     this.data = data; for (const n of data.nodes) this.byPath.set(n.p, n);
     this.buildCollision(new Float32Array(tris));
     onProgress?.(0.2);
-    const g = await loadGltf(base + 'gm_dockyard_world.glb');
+    const g = await loadGltf(base + glb);
     onProgress?.(0.9);
     this.buildVisuals(g.scene);
     this.buildScripts();
@@ -252,6 +253,8 @@ diffuseColor.rgb = mix(uBase + film * 0.25, uToxicC * 0.6, uToxic);`)
           a.enter = (f: any) => { if (f.traversal) { if (mode === 0) { if (f.traversal.state === 1) SignalBus.emit('gap_jump', f, true); } else { f.setSkateVelocity(f.planarVelocity().multiplyScalar(mul).add(new THREE.Vector3(0, f.verticalSpeed(), 0))); SignalBus.emit('gap_jump', f, false); } return; } SignalBus.emit('gap_jump', f, mode === 0); }; } break;
         case 'toxic_oil': { const o = new ToxicOil(v); this.oils.push(o); for (const b of this.bodiesOf(n.p)) { const a = this.areaFor(b); a.enter = (f) => o.entered(f); a.exit = (f) => o.exited(f); } break; }
         case 'harbor_ko_edge': { const h = new HarborKOEdge(this, v); for (const b of this.bodiesOf(n.p)) { const a = this.areaFor(b); a.enter = (f) => h.entered(f); } break; }
+        case 'hyperdrive_smashable': { const br = new HyperdriveSmashable(this, n.p, v, n.xf ? v3(n.xf.slice(9, 12)) : new THREE.Vector3()); this.breakables.push(br); Registry.breakables.push(br); for (const b of this.bodiesOf(n.p)) { br.bodies.push(b); this.bodyHost.set(b.id, br); } break; }
+        case 'hyperdrive_zone_trigger': { const z = new HyperdriveZoneTrigger(v.title ?? 'HYPERDRIVE · APPROACH'); this.zones.push(z); for (const b of this.bodiesOf(n.p)) { const a = this.areaFor(b); a.enter = (f) => z.onBody(f); } break; }
         case 'breakable': { const br = new Breakable(this, n.p, v); this.breakables.push(br); Registry.breakables.push(br); for (const b of this.bodiesOf(n.p)) { br.bodies.push(b); this.bodyHost.set(b.id, br); } break; }
         case 'jersey_barrier': { const jb = { kind: 'jersey_barrier', reportWallSlam: (f: Fighter) => { SignalBus.emit('wall_slam', f, n.p); SignalBus.emit('camera_shake', 0.25, 0.2); } }; for (const b of this.bodiesOf(n.p)) this.bodyHost.set(b.id, jb); break; }
         case 'crane_hazard': this.cranes.push(new CraneHazard(this, n.p, v)); break;
@@ -367,12 +370,12 @@ export class Breakable implements StrikeTarget {
   hit() { if (this.state === 0) this.setCracked(); else if (this.state === 1) this.break_(); }
   receiveCheckedFighter(f: Fighter) { if (this.state >= 2) return 1; this.break_(); SignalBus.emit('checked_into_breakable', f, this.mult); f.health.onCheckedIntoBreakable(this.mult); return this.mult; }
   onSkaterContact(sk: Fighter, speed: number) { if (sk.isShovedNow()) { this.receiveCheckedFighter(sk); return; } if (speed >= this.smashSpeed) this.break_(); }
-  private setCracked() {
+  protected setCracked() {
     this.state = 1;
     if (this.intact.length && this.cracked.length) { for (const o of this.intact) o.visible = false; for (const o of this.cracked) o.visible = true; }
     else for (const o of this.intact) o.traverse((c) => { const me = c as THREE.Mesh; if (me.isMesh) me.material = new THREE.MeshStandardMaterial({ color: this.tint, roughness: 0.85 }); });
   }
-  private break_() {
+  protected break_() {
     if (this.state >= 2) return;
     SignalBus.emit('sfx', 'bang', 0.8); SignalBus.emit('camera_shake', 0.15, 0.2);
     this.state = 2; for (const b of this.bodies) b.active = false;
@@ -385,3 +388,29 @@ export class Breakable implements StrikeTarget {
 // ---------------------------------------------------------------- CraneHazard (idle in the Dockyard: no boss calls drop())
 export class CraneHazard { isBusy = false; constructor(public w: GdWorld, public path: string, public v: any) {} }
 export { fwdOfYaw };
+
+// ---------------------------------------------------------------- HyperdriveSmashable (scripts/hyperdrive/hyperdrive_smashable.gd)
+/** Floor clutter: any player-skater contact below the top smashes it (riding on top does not), as does any attack.
+ *  Each smash emits clutter_smashed (HyperdriveTrickScore -> CLUTTER SMASH 500 -> ... -> 2500). */
+export class HyperdriveSmashable extends Breakable {
+  topHeight = 1.2; topBand = 0.35; smashColor: THREE.Color; origin: THREE.Vector3;
+  static pulse: (at: THREE.Vector3, r0: number, r1: number, c: THREE.Color, s: number) => void = () => {};
+  constructor(w: GdWorld, path: string, v: any, origin: THREE.Vector3) {
+    super(w, path, v); this.topHeight = v.top_height ?? 1.2; this.topBand = v.top_band ?? 0.35; const c = v.smash_color ?? [1, 0.69, 0.44]; this.smashColor = gcol(c[0], c[1], c[2]); this.origin = origin;
+  }
+  hit() { this.smash(); }
+  onSkaterContact(sk: Fighter) { if (!(sk as any).isSkatePawn) return; if (sk.pos.y - this.origin.y >= this.topHeight - this.topBand) return; this.smash(); }
+  receiveCheckedFighter(f: Fighter) { const was = this.state === 0 || this.state === 1; const m = super.receiveCheckedFighter(f); if (was) this.scored(); return m; }
+  isSmashed() { return this.state === 2 || this.state === 3; }
+  smash() { if (this.isSmashed()) return; this.break_(); this.scored(); }
+  private scored() {
+    const at = this.origin.clone().add(new THREE.Vector3(0, this.topHeight * 0.5, 0));
+    HyperdriveSmashable.pulse(new THREE.Vector3(at.x, this.origin.y + 0.05, at.z), 0.3, 2.2, this.smashColor, 0.35);
+    SignalBus.emit('clutter_smashed', at);
+  }
+}
+// ---------------------------------------------------------------- HyperdriveZoneTrigger (announces once when Vixen crosses it)
+export class HyperdriveZoneTrigger {
+  announced = false; constructor(public title: string) {}
+  onBody(b: any) { if (this.announced || !b.isSkatePawn) return; this.announced = true; SignalBus.emit('hd_zone_entered', this.title); }
+}

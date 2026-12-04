@@ -2,10 +2,11 @@
 // (scripts/match/projectile.gd). The NavigationAgent3D is NavMesh.findPath + the same desired distances (path 0.5,
 // target 0.2); NavigationLink3D traversal (ramp / gap arcs, rail rides) matches _traverse.
 import * as THREE from 'three';
-import { Fighter, GameFlow, SignalBus, Timers, Tasks, CombatQuery, DamageInfo, Team, Role, Health, flat, yawFor, wrapf, clamp, moveToward, smoothstep, gcol, type WorldLike } from './core';
+import { Fighter, GameFlow, SignalBus, Timers, Tasks, CombatQuery, DamageInfo, Team, Role, Health, flat, yawFor, wrapf, clamp, moveToward, smoothstep, gcol, mistSlowAt, type WorldLike } from './core';
 import { NavMesh, NAV_LAYER, LinkKind, type PathPoint, type NavLink } from './nav';
-import type { GdWorld } from './world';
+import { nodeRef, type GdWorld } from './world';
 import type { Fx } from './match';
+import { Loadout, LoadoutCatalog, UpgradeId } from './loadout';
 
 export interface Director { isOver(): boolean }
 export interface Stub { contributeSynergy(a: number): void; trySpendSynergy(a: number): boolean; tryAcceptLaunch(f: Fighter): boolean; onWindowOpen: (() => void)[] }
@@ -71,7 +72,7 @@ export abstract class NavFighter extends Fighter {
   }
   private traverse(l: NavLink, end: THREE.Vector3) {
     this.onLink = true; const start = this.pos.clone(); this.snapFace(end);
-    const railPath = l.kind === LinkKind.RAIL ? (l.v.rail as string | undefined)?.replace('node:/root/Dockyard/', '') : undefined;
+    const railPath = l.kind === LinkKind.RAIL ? (nodeRef(l.v.rail) ?? undefined) : undefined;
     const rail = railPath ? this.gd.rails.find((r) => r.path === railPath) : undefined;
     const finish = () => { if (this.inTree) this.pos.copy(end); this.vy = 0; this.onLink = false; };
     if (rail) {
@@ -174,7 +175,7 @@ export class AllyAI extends NavFighter {
     if (this.scripted || over) { if (over) this.stopAgent(); return; }
     if (!this.health.isAlive()) { this.status = 'DOWN'; this.stopAgent(); return; }
     if (this.busy || this.inKnockback || this.isStunned() || !this.agentReady()) return;
-    this.mistScale = 1;
+    this.mistScale = mistSlowAt(this.pos, true);
     if (this.allyRole === AllyRole.KAILEE && this.kaileeDuties(dt)) return;
     if (this.tryFinisher()) return;
     const t = this.pickTarget(); if (t) { this.engage(t, dt); return; }
@@ -301,7 +302,7 @@ export class AllyAI extends NavFighter {
     });
   }
   private slideHit(amount: number, dir: THREE.Vector3, up: boolean, hitList: Health[]) {
-    const info = DamageInfo.make(amount, this, 'slip_and_slide'); info.knockDir.copy(dir); info.knockForce = 5; info.knockUp = up ? 3 : 0.5; info.stun = 0.5; info.shove = up;
+    const info = DamageInfo.make(amount * LoadoutCatalog.kaileeDamageMul(Loadout.level(UpgradeId.KAILEE_BLADE_HEAT)), this, 'slip_and_slide'); info.knockDir.copy(dir); info.knockForce = 5; info.knockUp = up ? 3 : 0.5; info.stun = 0.5; info.shove = up;
     if (CombatQuery.strike(this, Team.FAMILY, this.pos.clone().add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(dir, 0.8), 1.3, info, hitList, []) > 0) {
       GameFlow.requestHitStop(this.slideHitstop); SignalBus.emit('camera_shake', 0.25, 0.15); this.fx.pulseRing(this.pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0.4, 2.2, this.bladeCore, 0.25); this.stub?.contributeSynergy(2);
     }

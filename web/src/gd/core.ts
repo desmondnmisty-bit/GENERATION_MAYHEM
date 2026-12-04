@@ -55,8 +55,9 @@ export const Timers = {
 export const Tasks = {
   phys: [] as ((dt: number) => boolean)[], proc: [] as ((dt: number) => boolean)[],
   physics(fn: (dt: number) => boolean) { this.phys.push(fn); }, process(fn: (dt: number) => boolean) { this.proc.push(fn); },
-  tickPhysics(dt: number) { this.phys = this.phys.filter((f) => f(dt)); },
-  tickProcess(dt: number) { this.proc = this.proc.filter((f) => f(dt)); },
+  // tasks started by a running task are kept (they first run on the next tick)
+  tickPhysics(dt: number) { const cur = this.phys; this.phys = []; const keep = cur.filter((f) => f(dt)); this.phys = keep.concat(this.phys); },
+  tickProcess(dt: number) { const cur = this.proc; this.proc = []; const keep = cur.filter((f) => f(dt)); this.proc = keep.concat(this.proc); },
   clear() { this.phys = []; this.proc = []; },
 };
 
@@ -342,7 +343,14 @@ export abstract class Fighter {
   }
   pin(holder: Fighter, off: THREE.Vector3) { this.inKnockback = false; this.pinned = true; this.pinnedBy = holder; this.pinOffset.copy(off); }
   release(v: THREE.Vector3) { if (!this.pinned) return; this.pinned = false; this.pinnedBy = null; if (v.lengthSq() > 0.05) this.applyKnockback(v, 0.4, false); }
-  tickPin() { if (!this.pinned) return false; if (!this.pinnedBy || !this.pinnedBy.inTree) { this.release(new THREE.Vector3()); return false; } return true; }
+  tickPin() {
+    if (!this.pinned) return false; const h = this.pinnedBy; if (!h || !h.inTree) { this.release(new THREE.Vector3()); return false; }
+    // pinned_by.global_transform * pin_offset, at the holder's height, facing the holder
+    const o = this.pinOffset, c = Math.cos(h.yaw), s = Math.sin(h.yaw);
+    this.pos.set(h.pos.x + c * o.x + s * o.z, h.pos.y, h.pos.z - s * o.x + c * o.z);
+    const face = flat(h.pos.clone().sub(this.pos)); if (face.lengthSq() > 0.0001) this.yaw = yawFor(face.normalize());
+    return true;
+  }
   teleport(to: THREE.Vector3, yaw: number) { this.inKnockback = false; this.velocity.set(0, 0, 0); this.pos.copy(to); this.yaw = yaw; }
   flashHit() { this.flashLeft = this.hitFlashSeconds; this.setFlash(1, this.hitFlashColor); }
   tickFlash(dt: number) { if (this.flashLeft <= 0) return; this.flashLeft -= dt; this.setFlash(clamp(this.flashLeft / Math.max(0.001, this.hitFlashSeconds), 0, 1), this.hitFlashColor); if (this.flashLeft <= 0) this.setFlash(0, this.hitFlashColor); }
@@ -352,7 +360,14 @@ export abstract class Fighter {
 
 // ---------------------------------------------------------------- CombatQuery
 export interface StrikeTarget { kind: 'breakable'; hit(): void; overlapsSphere(c: THREE.Vector3, r: number): boolean }
-export const Registry = { fighters: [] as Fighter[], breakables: [] as StrikeTarget[] };
+export interface MistLike { pos: THREE.Vector3; radius: number; slow: number }
+export const Registry = { fighters: [] as Fighter[], breakables: [] as StrikeTarget[], mists: [] as MistLike[] };
+/** MistCloud.slow_factor_at: speed multiplier at p (1 = no mist). Hostiles ignore mist. */
+export function mistSlowAt(p: THREE.Vector3, family: boolean) {
+  if (!family) return 1;
+  for (const c of Registry.mists) { const dx = p.x - c.pos.x, dz = p.z - c.pos.z; if (dx * dx + dz * dz <= c.radius * c.radius) return c.slow; }
+  return 1;
+}
 /** distance from point to the fighter's capsule axis (origin at the feet) minus the capsule radius */
 function capsuleSphere(f: Fighter, c: THREE.Vector3, r: number) {
   const half = Math.max(0, f.capsule.height / 2 - f.capsule.radius); const cy = f.pos.y + f.capsule.height / 2;

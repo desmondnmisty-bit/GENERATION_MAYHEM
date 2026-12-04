@@ -49,7 +49,7 @@ if (only.includes('play')) {
   await page.evaluate(() => window.__gmd.tap('light_attack')); await step(20); st = await S(); c.brute_hp_after_hit = st.brutes[0].hp;
   await page.evaluate(() => window.__gmd.tap('pause')); await page.evaluate(() => window.__gmd.step(1, true)); st = await S(); c.paused = st.paused;
   await page.screenshot({ path: `${OUT}/web_pause_menu.png` });
-  c.pause_buttons = await page.evaluate(() => [...document.querySelectorAll('.gdpause button')].map((b) => b.textContent));
+  c.pause_buttons = await page.evaluate(() => [...document.querySelectorAll('[data-n="PauseOverlay"] button')].map((b) => b.textContent));
   await page.evaluate(() => window.__gmd.resume());
   c.music_state = st.music; c.sfx = st.sfx;
   console.log('checks', JSON.stringify(c));

@@ -17,11 +17,11 @@ export class AudioManager {
   arena = ''; pawn: SkatePawn | null = null; voices = 0; played: string[] = [];
   private offs: (() => void)[] = [];
   constructor(public base = 'gd/audio/') {}
-  async load() {
-    sfx.init(); this.ctx = sfx.ctx; if (!this.ctx) return;
-    this.out = this.ctx.createGain(); this.out.gain.value = sfx.muted ? 0 : 1; this.out.connect(this.ctx.destination);
-    const get = async (key: string, url: string) => { try { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); this.buffers.set(key, await this.ctx!.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.error('[GM audio] Missing restored clip ' + url, e); } };
-    await Promise.all([...MUSIC.map((m) => get('music_' + m, `${this.base}music/dock_${m}.wav`)), ...SFX_NAMES.map((n) => get(n, `${this.base}sfx/sfx_${n}.wav`))]);
+  /** loads the SFX once and the three music beds of each arena (MUSIC_DIR + arena + "_" + state + ".wav") */
+  async load(arenas: string[] = ['dock']) {
+    if (!this.ctx) { sfx.init(); this.ctx = sfx.ctx; if (!this.ctx) return; this.out = this.ctx.createGain(); this.out.gain.value = sfx.muted ? 0 : 1; this.out.connect(this.ctx.destination); }
+    const get = async (key: string, url: string) => { if (this.buffers.has(key)) return; try { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); this.buffers.set(key, await this.ctx!.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.error('[GM audio] Missing restored clip ' + url, e); } };
+    await Promise.all([...arenas.flatMap((a) => MUSIC.map((m) => get(`music_${a}_${m}`, `${this.base}music/${a}_${m}.wav`))), ...SFX_NAMES.map((n) => get(n, `${this.base}sfx/sfx_${n}.wav`))]);
   }
   setMuted(m: boolean) { if (this.out) this.out.gain.value = m ? 0 : 1; }
   private loop(key: string) {
@@ -32,7 +32,7 @@ export class AudioManager {
   enterArena(name: string, pawn: SkatePawn) {
     this.exitArena(); if (!this.ctx) return;
     this.arena = name; this.pawn = pawn; this.grounded = pawn.isGrounded; this.musicState = -1; this.nextPoll = 0; this.weights = [0, 0, 0];
-    this.music = MUSIC.map((m) => this.loop('music_' + m)); this.rolling = this.loop('skate'); this.rollingWeight = 0;
+    this.music = MUSIC.map((m) => this.loop(`music_${name}_${m}`)); this.rolling = this.loop('skate'); this.rollingWeight = 0;
     this.offs.push(SignalBus.on('sfx', (n: string, v = 1) => this.playSfx(n, v)), SignalBus.on('fighter_damaged', (_h: unknown, _d: unknown, applied: number) => { if (applied > 0 && performance.now() >= this.nextHitMs) { this.nextHitMs = performance.now() + 40; this.playSfx('hit'); } }));
   }
   exitArena() {

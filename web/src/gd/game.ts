@@ -3,7 +3,7 @@
 // (GameFlow.now += scaled delta, timers, scene _process in tree order). GameFlow.reload_fight() -> reload().
 import * as THREE from 'three';
 import { GameFlow, InputConfig, SignalBus, Timers, Tasks, Registry, Team, gcol, type Fighter } from './core';
-import { GdWorld } from './world';
+import { GdWorld, nodeRef, HyperdriveSmashable } from './world';
 import { NavMesh } from './nav';
 import { SkatePawn, SkaterTraversal, VixenCombat } from './pawn';
 import { TraversalCameraRig } from './camera';
@@ -17,37 +17,49 @@ import { ControlsRemapOverlay } from './remap';
 import { saveBonus, Stat } from './upgrade';
 import { GMSave } from './ui';
 import { FighterAnimator } from './anim';
-import { hangWarRig, hangBrute, makeRoot, CharacterSpecials, type RigHandle } from './rig';
+import { hangWarRig, hangBrute, hangFitted, makeRoot, CharacterSpecials, type RigHandle } from './rig';
+import { PinkViper, SlitherBoss, ViperKind, VIPER_MESHES, HyperdriveTrickScore, HyperdriveHUD, VictoryController, RoundUpgradeOverlay } from './hyperdrive';
+import { UpgradeApplier, Loadout } from './loadout';
+import { Projectile } from './ai';
 import { Particles } from '../fx';
 import { DriftVfx } from '../driftvfx';
 
 const PHYS_HZ = 60, MAX_STEPS = 8;
+export type LevelId = 'dockyard' | 'hyperdrive';
+/** scene -> exported world, panorama and AudioManager arena (GMGameplayAudio.ConfigureScene) */
+const LEVELS: Record<LevelId, { base: string; glb: string; sky: string; arena: string }> = {
+  dockyard: { base: 'dockyard/', glb: 'gm_dockyard_world.glb', sky: 'sky/GM_Sky_DockNight_Equirect_PoleFade.png', arena: 'dock' },
+  hyperdrive: { base: 'hyperdrive_gd/', glb: 'gm_hyperdrive_world.glb', sky: 'hyperdrive/sky.jpg', arena: 'hyperdrive' },
+};
 interface Visual { f: Fighter; root: THREE.Group; lean: THREE.Group; rig: RigHandle | null; anim: FighterAnimator | null; specials: CharacterSpecials | null }
 
 export class GdGame {
   scene = new THREE.Scene(); world!: GdWorld; nav!: NavMesh; look!: GodotLook; rig!: TraversalCameraRig; fx!: Fx; particles!: Particles; drift!: DriftVfx;
   audio = new AudioManager();
-  vixen!: SkatePawn; allies: AllyAI[] = []; brutes: IronRoseBrute[] = []; visuals: Visual[] = [];
+  vixen!: SkatePawn; allies: AllyAI[] = []; brutes: IronRoseBrute[] = []; vipers: PinkViper[] = []; slither: SlitherBoss | null = null; visuals: Visual[] = [];
+  level: LevelId = 'dockyard'; trickScore: HyperdriveTrickScore | null = null; hdHud: HyperdriveHUD | null = null; victory: VictoryController | null = null;
+  overlay: RoundUpgradeOverlay | null = null; applier: UpgradeApplier | null = null; private lookDirty = true;
   chaos!: MomsChaosMeter; stub!: ShatterSlingshot; trickGain!: TrickChaosGain; finisher!: SlingshotFinisher; director!: MatchDirector; recovery!: SharedFallRecovery; hud!: MatchHUD;
   meds: MedPickup[] = []; medMat = new THREE.MeshStandardMaterial({ color: gcol(0.1, 1, 0.3), roughness: 0.4, metalness: 0, emissive: gcol(0.1, 1, 0.3), emissiveIntensity: 1.5 });
   paused = false; private acc = 0; private pauseEl: HTMLDivElement | null = null; private pauseLayer: Layer | null = null; ready = false; frames = 0; physTicks = 0;
   camOverride: ((cam: THREE.PerspectiveCamera) => void) | null = null;
-  onQuit: () => void = () => {}; onHyperdrive: () => void = () => {};
+  onQuit: () => void = () => {}; onHyperdrive: () => void = () => { void this.reload('hyperdrive'); };
   private ctx: any;
-  constructor(public renderer: THREE.WebGLRenderer, public container: HTMLElement, public opts: { ssao: boolean } = { ssao: true }) {}
+  constructor(public renderer: THREE.WebGLRenderer, public container: HTMLElement, public opts: { ssao: boolean; level?: LevelId } = { ssao: true }) { this.level = opts.level ?? 'dockyard'; }
 
   async load(onProgress?: (f: number) => void) {
     InputConfig.attach(this.renderer.domElement);
-    this.world = await new GdWorld().load('dockyard/', (f) => onProgress?.(f * 0.8));
+    const L = LEVELS[this.level];
+    this.world = await new GdWorld().load(L.base, (f) => onProgress?.(f * 0.8), L.glb);
     this.scene.add(this.world.scene);
     const d = this.world.data;
     const linkVars = new Map<string, Record<string, any>>(); for (const n of d.nodes) if (n.s === 'traversal_nav_link') linkVars.set(n.p.split('/').pop()!, n.v ?? {});
     this.nav = new NavMesh(d.nav as any, linkVars);
     this.rig = new TraversalCameraRig(null as any, this.world, innerWidth / innerHeight, this.world.node('MainCamera')?.v ?? {});
     this.look = new GodotLook(this.renderer, this.scene, this.rig.cam, d);
-    await this.look.build('sky/GM_Sky_DockNight_Equirect_PoleFade.png', this.opts);
+    await this.look.build(L.sky, this.opts);
     onProgress?.(0.85);
-    await this.audio.load();
+    await this.audio.load([L.arena]);
     onProgress?.(0.9);
     await this.buildMatch();
     onProgress?.(1);
@@ -60,6 +72,7 @@ export class GdGame {
     const w = this.world; GameFlow.clearTimeEffects(); GameFlow.paused = false; InputConfig.gameplayEnabled = true;
     this.ctx = { col: w.col, bodyScript: (b: any) => w.bodyScript(b), nav: this.nav, gd: w };
     this.fx = new Fx(this.scene); this.particles = new Particles(this.scene); this.drift = new DriftVfx(this.particles);
+    HyperdriveSmashable.pulse = (at, r0, r1, c, s) => this.fx.pulseRing(at, r0, r1, c, s);
     const dir = { isOver: () => this.director?.isOver() ?? false };
     // Vixen (skate_pawn + SkaterTraversal + VixenCombat + CharacterSpecials + DriftVFX)
     const vn = w.node('Match_Fighters/Vixen')!;
@@ -77,7 +90,23 @@ export class GdGame {
     v.combat.synergy = this.stub;
     for (const a of this.allies) a.resolveRefs(v, this.stub);
     this.director = new MatchDirector(v, this.allies[0], this.allies[1], this.allies[2]);
+    const dv = w.node('Systems/Match/MatchDirector')?.v ?? {}; this.director.hyperdriveMode = !!dv.hyperdrive_mode; this.director.medBotDrops = dv.med_bot_drops ?? true;
     this.finisher = new SlingshotFinisher(this.director, v, this.allies[0], this.stub); this.director.finisher = this.finisher;
+    this.finisher.fx = this.fx; this.finisher.nav = this.nav;
+    const fv = w.node('Systems/MatchSystems/SlingshotFinisher')?.v ?? w.data.nodes.find((n) => n.s === 'slingshot_finisher')?.v ?? {};
+    this.finisher.maxRange = fv.max_range ?? 22; this.finisher.flightSpeed = fv.flight_speed ?? 30; this.finisher.impactRadius = fv.impact_damage_radius ?? 2.5;
+    // Pink Vipers + Slither (placed under PinkVipers in hyperdrive.tscn)
+    this.vipers = []; this.slither = null;
+    for (const n of w.data.nodes) {
+      if (n.s === 'pink_viper') this.addViper(w.pos(n.p), w.yawOf(n.p), (n.v?.kind ?? ViperKind.FANG) as ViperKind, n.p.split('/').pop()!, false);
+      else if (n.s === 'slither_boss') {
+        const b = new SlitherBoss(this.ctx, this.fx, this.director); b.teleport(w.pos(n.p), w.yawOf(n.p)); b.finisher = this.finisher; this.slither = b;
+        b.spawnViper = (at, k, name) => this.addViper(at, 0, k, name, true);
+        this.finisher.boss = b; Registry.fighters.push(b);
+      }
+    }
+    if (w.data.nodes.some((n) => n.s === 'victory_controller')) { this.victory = new VictoryController(); this.victory.onVictory.push(() => this.director.win()); } else this.victory = null;
+    this.trickScore = w.data.nodes.some((n) => n.s === 'hyperdrive_trick_score') ? new HyperdriveTrickScore() : null;
     this.director.onRetry = () => { void this.reload(); };
     this.registerFight();
     this.director.spawnMed = (at) => { this.meds.push(new MedPickup(this.scene, this.nav.closestPoint(at), this.medMat)); };
@@ -105,19 +134,42 @@ export class GdGame {
     const camDist = () => this.rig.cam.position.distanceTo(v.pos);
     v.onDriftStarted.push(() => this.drift.onDriftStarted(camDist())); v.onDriftEnded.push(() => this.drift.onDriftEnded()); v.onWhip.push(() => this.drift.onWhip(camDist()));
     this.visuals.sort((a, b) => Registry.fighters.indexOf(a.f) - Registry.fighters.indexOf(b.f));
-    this.hud = new MatchHUD(this.container, this.director, v, this.stub, this.finisher, this.chaos, this.allies, () => this.brutes.filter((b) => b.health.isAlive()).length, () => { void this.reload(); });
+    const hyper = !!(w.data.nodes.find((n) => n.s === 'match_hud')?.v?.hyperdrive ?? this.level === 'hyperdrive');
+    this.hud = new MatchHUD(this.container, this.director, v, this.stub, this.finisher, this.chaos, this.allies, () => this.brutes.filter((b) => b.health.isAlive()).length, () => { void this.reload(); }, hyper);
+    this.hud.vipersAlive = () => this.vipers.filter((x) => x.health.isAlive()).length;
     this.hud.layout(innerWidth, innerHeight);
-    this.audio.enterArena('dock', v);
+    if (this.slither) { const b = this.slither; const { root, lean } = makeRoot(b.name); this.scene.add(root); const vis: Visual = { f: b, root, lean, rig: null, anim: null, specials: null }; this.visuals.push(vis); const h = await hangFitted('hyperdrive/vipers/GM_Slither_Parts.glb', b.modelHeight, b, lean); vis.rig = h; b.meshRoot = h.model; this.lookDirty = true; }
+    await Promise.all(this.vipers.map((x) => this.viperVisual(x)));
+    this.hdHud = this.trickScore ? new HyperdriveHUD(this.container, this.slither, this.trickScore, this.chaos) : null;
+    this.applier = new UpgradeApplier(v, this.allies);
+    this.overlay = new RoundUpgradeOverlay(this.container, this.director, MatchState.WON, (p) => this.setTreePaused(p));
+    this.audio.enterArena(LEVELS[this.level].arena, v);
     for (const f of Registry.fighters) f.health.ready();
     this.rig.snapToTarget();
     this.director.start();
   }
+  /** PinkViper.spawn: closest navmesh point within 6 m (scene-placed Vipers keep their authored spot) */
+  private addViper(at: THREE.Vector3, yaw: number, k: ViperKind, name: string, spawned: boolean) {
+    if (spawned) { const np = this.nav.closestPoint(at); if (np.lengthSq() > 0 && np.distanceTo(at) < 6) at = np; }
+    const x = new PinkViper(this.ctx, this.fx, this.director, k, name); x.teleport(at, yaw);
+    x.fireProjectile = (from, to, speed, apex, c, size, onImpact) => { new Projectile(this.fx, from, to, null, speed, apex, c, size, onImpact); };
+    this.vipers.push(x); Registry.fighters.push(x);
+    if (spawned) { x.health.ready(); void this.viperVisual(x); }
+    return x;
+  }
+  private async viperVisual(x: PinkViper) {
+    const { root, lean } = makeRoot(x.name); this.scene.add(root); const vis: Visual = { f: x, root, lean, rig: null, anim: null, specials: null }; this.visuals.push(vis);
+    const h = await hangFitted(VIPER_MESHES[x.kind], x.modelHeight, x, lean); vis.rig = h; x.meshRoot = h.model; this.lookDirty = true;
+    if (!x.health.isAlive() && x.health.isDead) h.model!.rotation.set(THREE.MathUtils.degToRad(-80), Math.PI, 0, 'YXZ');
+  }
+  /** get_tree().paused without the pause menu (RoundUpgradeOverlay) */
+  setTreePaused(p: boolean) { this.paused = p; GameFlow.paused = p; InputConfig.gameplayEnabled = !p; }
   private familyHealth(f: Fighter, name: string) { const h = f.health; h.team = Team.FAMILY; h.displayName = name; h.setMax(300); h.downInsteadOfDie = true; h.downedRecoverSeconds = 8; h.recoverFraction = 0.25; h.deactivateAfterDeath = 1.5; }
 
   /** MatchDirector._spawn_dock_brutes -> IronRoseBrute.spawn (closest navmesh point within 6 m) */
   private spawnBrutes() {
     if (this.brutes.some((b) => b.health.isAlive())) return;
-    const spawns: string[] = (this.world.node('Systems/Match/MatchDirector')?.v?.fodder_spawns ?? []).map((s: string) => s.replace('node:/root/Dockyard/', ''));
+    const spawns: string[] = (this.world.node('Systems/Match/MatchDirector')?.v?.fodder_spawns ?? []).map((s: string) => nodeRef(s) ?? s);
     spawns.forEach((p, i) => {
       let at = this.world.pos(p); const np = this.nav.closestPoint(at); if (np.lengthSq() > 0 && np.distanceTo(at) < 6) at = np;
       const b = new IronRoseBrute(this.ctx, this.fx, this.director, i); b.teleport(at, 0); b.health.ready();
@@ -141,15 +193,19 @@ export class GdGame {
       GMSave.setScrap(GMSave.scrap() + (won ? this.scrapPerWin : this.scrapPerLoss));
       SignalBus.emit('round_ended', GMSave.round(), won);
       if (won) GMSave.setRound(GMSave.round() + 1);
+      if (this.level === 'hyperdrive') return; // GameFlow._on_match_over: Hyperdrive stays (RoundUpgradeOverlay / Retry)
       // create_timer(delay_after_round, process_always, ..., ignore_time_scale): real seconds, runs while paused
       clearTimeout(this.overTimer);
       this.overTimer = window.setTimeout(() => { if (token !== this.fightToken || !this.ready) return; if (won) this.onHyperdrive(); else this.onUpgrade(); }, this.delayAfterRound * 1000);
     });
   }
 
-  async reload() {
-    this.fightToken++; clearTimeout(this.overTimer);
-    this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); this.rig?.dispose?.();
+  async reload(level: LevelId = this.level) {
+    const sameLevel = level === this.level; this.level = level;
+    this.fightToken++; clearTimeout(this.overTimer); this.ready = false;
+    this.audio.exitArena(); this.hud?.dispose(); this.hdHud?.dispose(); this.hdHud = null; this.overlay?.dispose(); this.overlay = null; this.applier?.dispose(); this.applier = null; this.director?.dispose(); this.rig?.dispose?.();
+    for (const m of Registry.mists.slice()) (m as any).free?.(); Registry.mists.length = 0;
+    this.vipers = []; this.slither = null; this.setTreePaused(false);
     for (const vis of this.visuals) vis.root.removeFromParent();
     for (const m of this.meds) m.free(); this.meds = []; this.brutes = []; this.fx?.clear(); this.particles?.points.removeFromParent();
     SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0;
@@ -157,10 +213,13 @@ export class GdGame {
     // world state (breakables, dither fades, toxic oil) is part of the reloaded scene
     this.scene.remove(this.world.scene); this.look.dispose();
     for (const l of this.look.lights) l.removeFromParent();
-    this.world = await new GdWorld().load('dockyard/'); this.scene.add(this.world.scene);
+    const L = LEVELS[this.level];
+    this.world = await new GdWorld().load(L.base, undefined, L.glb); this.scene.add(this.world.scene);
     this.rig = new TraversalCameraRig(null as any, this.world, innerWidth / innerHeight, this.world.node('MainCamera')?.v ?? {});
-    this.look = new GodotLook(this.renderer, this.scene, this.rig.cam, this.world.data); await this.look.build('sky/GM_Sky_DockNight_Equirect_PoleFade.png', this.opts);
-    await this.buildMatch(); this.resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 2));
+    if (!sameLevel) { const nav = this.world.data.nav; const linkVars = new Map<string, Record<string, any>>(); for (const n of this.world.data.nodes) if (n.s === 'traversal_nav_link') linkVars.set(n.p.split('/').pop()!, n.v ?? {}); this.nav = new NavMesh(nav as any, linkVars); }
+    this.look = new GodotLook(this.renderer, this.scene, this.rig.cam, this.world.data); await this.look.build(L.sky, this.opts);
+    await this.audio.load([L.arena]);
+    await this.buildMatch(); this.resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 2)); this.ready = true; this.lookDirty = true;
   }
 
   // ---------------------------------------------------------------- frame
@@ -185,6 +244,8 @@ export class GdGame {
     if (v.processing) { v.physics(dt); v.traversal.physics(dt); v.combat.physics(); }
     for (const a of this.allies) if (a.processing) a.physics(dt);
     for (const b of this.brutes) if (b.processing) b.physics(dt);
+    for (const x of this.vipers) if (x.processing) x.physics(dt);
+    if (this.slither?.processing) this.slither.physics(dt);
     for (const vis of this.visuals) vis.rig?.driver?.physics(dt);
     Tasks.tickPhysics(dt);
     this.recovery.physics();
@@ -225,6 +286,9 @@ export class GdGame {
     }
     if (this.camOverride) { this.camOverride(this.rig.cam); this.rig.cam.updateMatrixWorld(); }
     this.hud.process(realDt, this.rig.cam, innerWidth, innerHeight);
+    if (!this.paused) this.hdHud?.process();
+    this.overlay?.process();
+    if (this.lookDirty) { this.lookDirty = false; this.look.prep(this.scene); }
     this.look.follow(v.pos);
     if (render) this.look.render(realDt);
   }
@@ -242,8 +306,8 @@ export class GdGame {
     const v = vbox(col, 'List', 22);
     const resume = button(v, 'RESUME', CYAN, () => this.resume(), 72, 36);
     button(v, 'CONTROLS', PINK, () => { const ov = ControlsRemapOverlay.open(o); ov.closed = () => resume.isConnected && resume.focus(); }, 72, 36);
-    button(v, 'LEVEL: DOCKYARD', CYAN, () => { this.resume(); void this.reload(); }, 72, 36);
-    button(v, 'LEVEL: HYPERDRIVE', PINK, () => { this.resume(); this.onHyperdrive(); }, 72, 36);
+    button(v, 'LEVEL: DOCKYARD', CYAN, () => { this.resume(); void this.reload('dockyard'); }, 72, 36);
+    button(v, 'LEVEL: HYPERDRIVE', PINK, () => { this.resume(); void this.reload('hyperdrive'); }, 72, 36);
     button(v, 'QUIT TO MENU', TOXIC, () => { this.resume(); this.onQuit(); }, 72, 36);
     resume.focus();
   }
@@ -257,7 +321,7 @@ export class GdGame {
   }
   dispose() {
     this.fightToken++; clearTimeout(this.overTimer);
-    this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose();
+    this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.hdHud?.dispose(); this.overlay?.dispose(); this.applier?.dispose(); this.director?.dispose(); Registry.mists.length = 0; if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose();
     SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0; this.look?.dispose();
   }
 
@@ -269,16 +333,23 @@ export class GdGame {
         vixen: { pos: g.vixen.pos.toArray(), yaw: g.vixen.yaw, speed: g.vixen.planarSpeed(), grounded: g.vixen.isGrounded, tstate: g.vixen.traversal.state, hp: g.vixen.health.current, blocking: g.vixen.combat.isBlocking, lock: g.vixen.combat.lockTarget?.displayName ?? '', attack: g.vixen.combat.lastAttackName },
         allies: g.allies.map((a) => ({ name: a.name, pos: a.pos.toArray(), hp: a.health.current, status: a.status })),
         brutes: g.brutes.map((b) => ({ name: b.name, pos: b.pos.toArray(), hp: b.health.current, alive: b.health.isAlive() })),
+        level: g.level, vipers: g.vipers.map((x) => ({ name: x.name, kind: x.kind, pos: x.pos.toArray(), hp: x.health.current, alive: x.health.isAlive() })),
+        slither: g.slither ? { pos: g.slither.pos.toArray(), hp: g.slither.health.current, phase: g.slither.phase, move: g.slither.currentMove, window: g.slither.windowLeft, visible: g.slither.visible } : null,
+        tricks: g.trickScore?.total ?? 0, overlay: g.overlay?.isOpen() ?? false, picks: Loadout.totalPicks,
         cam: { pos: g.rig.cam.position.toArray(), fov: g.rig.cam.fov, clip: g.rig.clipDist }, chaos: g.chaos.current, synergy: g.stub.synergyNormalized(), gate: g.finisher.gateReason,
         faded: g.world.dithers.filter((d: any) => d.amount > 0.01).length, music: g.audio.musicState, sfx: g.audio.played.slice(-20) }),
       step: (n: number, render = true) => g.step(n, render),
       park: () => { for (const f of [...g.allies, ...g.brutes]) { f.processing = false; f.pos.set(200, -50, 200); } },
       tap: (a: string) => InputConfig.tap(a),
+      parkAllies: () => { for (const f of g.allies) { f.processing = false; f.pos.set(200, -50, 200); } },
+      /** hd_spots.gd: hostiles frozen on their authored marks */
+      freezeHostiles: () => { for (const f of [...g.vipers, ...(g.slither ? [g.slither] : [])]) { f.processing = false; const n = g.world.data.nodes.find((x) => x.p.endsWith('/' + f.name)); if (n) f.teleport(g.world.pos(n.p), g.world.yawOf(n.p)); } },
+      navPoint: (x: number, y: number, z: number) => g.nav.closestPoint(new THREE.Vector3(x, y, z)).toArray(),
       teleport: (x: number, y: number, z: number, yaw: number) => { g.vixen.traversal.resetTraversal(); g.vixen.teleport(new THREE.Vector3(x, y, z), yaw); g.rig.snapToTarget(); },
       camAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 50) => { g.rig.cam.position.set(px, py, pz); g.rig.cam.lookAt(tx, ty, tz); g.rig.cam.fov = fov; g.rig.cam.updateProjectionMatrix(); g.rig.cam.updateMatrixWorld(); g.look.render(0); },
       render: () => g.look.render(0),
       tune: (o: { env?: number; sun?: number; ao?: boolean; exposure?: number; hud?: boolean }) => { if (o.env !== undefined) g.scene.environmentIntensity = o.env; if (o.sun !== undefined && g.look.sun) g.look.sun.intensity = o.sun; if (o.ao !== undefined && g.look.gtao) g.look.gtao.enabled = o.ao; if (o.exposure !== undefined) g.world.data.env.tonemap_exposure = o.exposure; if (o.hud !== undefined) g.hud.root.style.display = o.hud ? '' : 'none'; return { env: g.scene.environmentIntensity, sun: g.look.sun?.intensity }; },
-      reload: () => g.reload(),
+      reload: (level?: LevelId) => g.reload(level),
       sideCam: (dist = 3.2, h = 1.0, fwd = 0) => { g.camOverride = dist ? (c) => { const v = g.vixen, f = v.forward(), r = new THREE.Vector3(-f.z, 0, f.x); const tgt = v.pos.clone().add(new THREE.Vector3(0, h, 0)).addScaledVector(f, fwd); c.position.copy(tgt).addScaledVector(r, dist); c.lookAt(tgt); } : null; },
       pause: () => g.pause(), resume: () => g.resume(),
       game: g,

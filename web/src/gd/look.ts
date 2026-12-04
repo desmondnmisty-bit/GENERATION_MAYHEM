@@ -23,6 +23,9 @@ export function patchGodotChunks() {
   C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying float vFogDist;\n#endif\n';
   C.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogDist = length( mvPosition.xyz );\n#endif\n';
   C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth; varying float vFogDist;');
+  // ambient_light_source COLOR (Hyperdrive): materials carrying GD_NO_IBL_DIFFUSE skip the sky irradiance and get the
+  // flat ambient colour (an AmbientLight) while keeping sky reflections (reflected_light_source BG = sky).
+  C.lights_fragment_maps = C.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '#ifndef GD_NO_IBL_DIFFUSE\n\t\tiblIrradiance += getIBLIrradiance( geometryNormal );\n\t#endif');
   C.fog_fragment = C.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );', 'float fogFactor = fogDensity < 0.0 ? 1.0 - exp( fogDensity * vFogDist ) : 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );');
 }
 
@@ -46,7 +49,12 @@ void main() {
 
 export class GodotLook {
   output!: ShaderPass; composer!: EffectComposer; bloom!: UnrealBloomPass; gtao: GTAOPass | null = null; sun!: THREE.DirectionalLight; lights: THREE.Light[] = [];
-  private sunOffset = new THREE.Vector3();
+  private sunOffset = new THREE.Vector3(); ambient: THREE.AmbientLight | null = null; noIblDiffuse = false;
+  /** COLOR ambient: flag every lit material under root (call after hanging new meshes) */
+  prep(root: THREE.Object3D) {
+    if (!this.noIblDiffuse) return;
+    root.traverse((o) => { const m = (o as THREE.Mesh).material; if (!m) return; for (const mm of Array.isArray(m) ? m : [m]) { if (!(mm as any).isMeshStandardMaterial) continue; const d = ((mm as any).defines ??= {}); if (!('GD_NO_IBL_DIFFUSE' in d)) { d.GD_NO_IBL_DIFFUSE = ''; mm.needsUpdate = true; } } });
+  }
   constructor(public renderer: THREE.WebGLRenderer, public scene: THREE.Scene, public camera: THREE.PerspectiveCamera, public data: WorldData) {}
   async build(skyUrl: string, opts: { ssao: boolean }) {
     patchGodotChunks();
@@ -58,11 +66,26 @@ export class GodotLook {
     // ambient + reflections from the sky panorama
     const tex = await new THREE.TextureLoader().loadAsync(skyUrl);
     tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
-    const pm = new THREE.PMREMGenerator(this.renderer); const rt = pm.fromEquirectangular(tex); pm.dispose(); tex.dispose();
+    const pm = new THREE.PMREMGenerator(this.renderer); const rt = pm.fromEquirectangular(tex); pm.dispose();
     this.scene.environment = rt.texture;
-    const p = env.sky_material?.params ?? { tint: [0.5, 0.5, 0.5], exposure: 1.1 };
-    const skyGain = new THREE.Color().setRGB(p.tint?.[0] ?? 0.5, 0, 0, THREE.SRGBColorSpace).r * 2 * (p.exposure ?? 1.1); // dock_night_sky: COLOR = tex * tint(source_color, linearised) * 2 * exposure
-    this.scene.environmentIntensity = (env.ambient_light_energy ?? 0.6) * skyGain;
+    if (env.sky_material?.class === 'PanoramaSkyMaterial') {
+      // Hyperdrive: background = panorama * background_energy, fogged by fog_sky_affect at infinity (baked, linear);
+      // ambient = ambient_light_color * energy (COLOR source); reflections = panorama * energy_multiplier * ambient energy
+      const sky = env.sky_material.energy_multiplier ?? 1, bg = (env.background_energy_multiplier ?? 1) * sky, fa = env.fog_sky_affect ?? 1;
+      this.scene.background = bakeSkyBackground(tex, bg * (1 - fa), fogCol.clone().multiplyScalar(fa));
+      this.scene.backgroundRotation.set(0, -Math.PI / 2, 0);
+      this.scene.environmentIntensity = sky * (env.ambient_light_energy ?? 1);
+      if (env.ambient_light_source === 2) {
+        const ac = env.ambient_light_color as number[]; this.ambient = new THREE.AmbientLight(gcol(ac[0], ac[1], ac[2]), (env.ambient_light_energy ?? 1) * Math.PI);
+        this.ambient.name = 'GD_AmbientColor'; this.scene.add(this.ambient); this.lights.push(this.ambient); this.noIblDiffuse = true;
+      }
+      tex.dispose();
+    } else {
+      tex.dispose();
+      const p = env.sky_material?.params ?? { tint: [0.5, 0.5, 0.5], exposure: 1.1 };
+      const skyGain = new THREE.Color().setRGB(p.tint?.[0] ?? 0.5, 0, 0, THREE.SRGBColorSpace).r * 2 * (p.exposure ?? 1.1); // dock_night_sky: COLOR = tex * tint(source_color, linearised) * 2 * exposure
+      this.scene.environmentIntensity = (env.ambient_light_energy ?? 0.6) * skyGain;
+    }
     // Godot sky u = atan(d.x, -d.z)/2PI + 0.5; three equirect u = atan(d.z, d.x)/2PI + 0.5 -> rotate -90 deg about Y
     this.scene.environmentRotation.set(0, -Math.PI / 2, 0);
     // lights
@@ -106,4 +129,17 @@ export class GodotLook {
     this.renderer.toneMapping = prevTM;
   }
   dispose() { this.composer.dispose(); this.gtao?.dispose(); (this.scene.environment as THREE.Texture | null)?.dispose(); }
+}
+
+/** linear(sky) * gain + add, back to an sRGB equirect (Godot fog_sky_affect mixes the fog colour into the sky at infinity) */
+function bakeSkyBackground(tex: THREE.Texture, gain: number, add: THREE.Color) {
+  const img = tex.image as HTMLImageElement | ImageBitmap; const w = img.width, h = img.height;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const ctx = cv.getContext('2d')!; ctx.drawImage(img as any, 0, 0);
+  const id = ctx.getImageData(0, 0, w, h); const px = id.data;
+  const lut = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; lut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  const enc = (l: number) => { l = Math.min(1, Math.max(0, l)); return Math.round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * Math.pow(l, 1 / 2.4) - 0.055)); };
+  const ad = [add.r, add.g, add.b];
+  for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) px[i + k] = enc(lut[px[i + k]] * gain + ad[k]);
+  ctx.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t;
 }

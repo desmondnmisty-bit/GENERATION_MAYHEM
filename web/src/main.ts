@@ -65,28 +65,28 @@ function applyQuality(soft = false) {
 }
 
 let game: Game | null = null;
-// ---- Godot Dockyard port (src/gd): PLAY -> GdGame; Hyperdrive stays on the web Game ----
+// ---- Godot port (src/gd): PLAY -> GdGame Dockyard; Hyperdrive = GdGame level 'hyperdrive' (pause LEVEL: HYPERDRIVE / Dock win) ----
 let gd: GdGame | null = null; let gdLoading = false;
 // Godot flow (scripts/autoload/game_flow.gd): boot = cold open -> Dockyard; QUIT TO MENU -> StartMenu; PLAY / CONTINUE -> Dockyard.
 let dockPromise: Promise<GdGame | null> | null = null; let dockFrac = 0; let loadingEl: HTMLDivElement | null = null;
-function preloadDock(): Promise<GdGame | null> {
+function preloadDock(level: 'dockyard' | 'hyperdrive' = 'dockyard'): Promise<GdGame | null> {
   if (!dockPromise) dockPromise = (async () => {
     const { GdGame } = await import('./gd/game');
-    const g = new GdGame(renderer, document.body, { ssao: quality === 'HIGH' });
+    const g = new GdGame(renderer, document.body, { ssao: quality === 'HIGH', level });
     await g.load((f) => { dockFrac = f; if (loadingEl) loadingEl.textContent = `LOADING DOCKYARD… ${Math.round(f * 100)}%`; });
     return g;
   })().catch((e) => { console.error(e); if (loadingEl) loadingEl.textContent = 'Failed to load Dockyard: ' + e; dockPromise = null; return null; });
   return dockPromise;
 }
-async function startDock() {
+async function startDock(level: 'dockyard' | 'hyperdrive' = 'dockyard') {
   if (gd || gdLoading) return;
   gdLoading = true; sfx.init(); closeStartMenu();
   if (game && game.state !== 'title') { game.resetRun(); game.setState('title'); }
   show(null); $('hud').classList.add('hidden'); input.exitLock();
   const ov = loadingEl = document.createElement('div'); ov.id = 'gd-loading'; ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font:700 28px sans-serif;letter-spacing:2px'; ov.textContent = `LOADING DOCKYARD… ${Math.round(dockFrac * 100)}%`; document.body.appendChild(ov);
-  const g = await preloadDock(); dockPromise = null;
+  const g = await preloadDock(level); dockPromise = null;
   if (!g) { gdLoading = false; return; }
-  g.onQuit = () => leaveDock('title'); g.onHyperdrive = () => leaveDock('hyperdrive'); g.onUpgrade = () => leaveDock('upgrade');
+  g.onQuit = () => leaveDock('title'); g.onUpgrade = () => leaveDock('upgrade'); // Dock win -> GdGame.onHyperdrive (reload('hyperdrive'))
   g.audio.setMuted(sfx.muted); g.flushInput();
   gd = g; (window as any).__gmd = g.debugApi(); (window as any).__gmd.ready = true;
   canvas.focus();
@@ -268,10 +268,11 @@ function frame() {
 // Boot: cold open (v003 cutjails / crate / survive, the movie Godot ships) while the Dockyard loads, then the Dockyard.
 // The legacy web Game (current Hyperdrive) boots after the Dockyard so it doesn't slow the first level.
 const params = new URLSearchParams(location.search);
+const bootLevel: 'dockyard' | 'hyperdrive' = params.get('level') === 'hyperdrive' ? 'hyperdrive' : 'dockyard';
 let legacyResolve: () => void = () => {}; const legacyReady = new Promise<void>((r) => { legacyResolve = r; });
-void preloadDock().finally(() => { boot().then(() => legacyResolve()).catch((e) => { console.error(e); $('load-status').textContent = 'Failed to load: ' + e; }); });
+void preloadDock(bootLevel).finally(() => { boot().then(() => legacyResolve()).catch((e) => { console.error(e); $('load-status').textContent = 'Failed to load: ' + e; }); });
 frame();
-if (params.get('gd') === '1' || params.get('skip') === '1') void startDock();
+if (params.get('gd') === '1' || params.get('skip') === '1') void startDock(bootLevel);
 else if (params.get('menu') === '1') openStartMenu(); // deep link = Godot running scenes/ui/start_menu.tscn directly
 else new ColdOpen(document.body, () => void startDock());
 
