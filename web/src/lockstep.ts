@@ -26,7 +26,11 @@ export const PREPARED_WARRIG_URLS: Record<string, string> = {
   kailee: 'warrigs/prepared/GM_Kailee_WarRig_Prepared.glb',
 };
 
-export interface PreparedRig { key: string; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; state: string; speedOf: () => number }
+export interface PreparedRig { key: string; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; state: string; speedOf: () => number;
+  /** Godot FighterAnimator skate pose (Lean_* / Drift_*) or '' for the idle / locomotion pick */
+  pose?: () => string;
+  /** crossfade seconds (Unity lockstep 0.15; Godot FighterAnimator play(want, 0.2) for the v002 rigs) */
+  blend?: number }
 
 /** Root motion off (Unity: applyRootMotion=false) — keep the Root bone's vertical bob, drop horizontal drift. */
 export function inPlaceClip(clip: THREE.AnimationClip) {
@@ -41,11 +45,11 @@ export function inPlaceClip(clip: THREE.AnimationClip) {
 
 /** Mirrors Unity PreparedWarRigAnimator: speed > 1.2 m/s -> Locomotion_Fwd else Idle_Skate, 0.15 s crossfade. */
 export function tickPreparedRig(r: PreparedRig, dt: number) {
-  const want = r.speedOf() > 1.2 ? 'Locomotion_Fwd' : 'Idle_Skate';
+  const want = (r.pose && r.pose()) || (r.speedOf() > 1.2 ? 'Locomotion_Fwd' : 'Idle_Skate');
   if (want !== r.state && r.actions[want]) {
     const next = r.actions[want], prev = r.actions[r.state];
     next.reset().play();
-    if (prev) next.crossFadeFrom(prev, 0.15, false);
+    if (prev) next.crossFadeFrom(prev, r.blend ?? 0.15, false);
     r.state = want;
   }
   r.mixer.update(dt);

@@ -113,7 +113,7 @@ check(slam, `T8 whip slam registered (slams ${s.slams})`); check(s.slowT > 0 && 
 // T9: lean cap
 await reset(0, -100, 0); await page.evaluate(() => { window.__gm.game.world.colliders = []; }); await K('KeyW', true); await sim(60); await K('KeyD', true); await sim(60); s = await S();
 check(Math.abs(s.roll) <= 0.062 + 1e-6 && Math.abs(s.roll) > 0.01, `T9 carve lean capped at 0.062 rad (${s.roll.toFixed(4)})`);
-await K('KeyC', true); let mx = 0, dr = false; for (let i = 0; i < 60; i++) { await sim(1); s = await S(); mx = Math.max(mx, Math.abs(s.roll)); dr = dr || s.drifting; } check(dr && mx <= 0.0837 + 1e-4, `T9 drift lean peak ${mx.toFixed(4)} <= 0.0837 rad (drifted: ${dr})`);
+await K('KeyC', true); let mx = 0, dr = false; for (let i = 0; i < 60; i++) { await sim(1); s = await S(); mx = Math.max(mx, Math.abs(s.roll)); dr = dr || s.drifting; } check(dr && mx <= 0.0806 + 1e-4, `T9 drift lean peak ${mx.toFixed(4)} <= 0.0806 rad (0.062 x 1.3) (drifted: ${dr})`);
 check(errs.length === 0, `no console errors (${errs.length}) ${errs.slice(0, 3).join(' | ')}`);
 console.log(out.join('\n')); console.log(`SKATE_CALIB_RESULT ${fail === 0 ? 'PASS' : 'FAIL'}  ${pass} pass / ${fail} fail`);
 await browser.close(); process.exit(fail === 0 ? 0 : 1);

@@ -23,7 +23,7 @@ export const SKATER_STATS: SkaterStats = {
   turn_speed: 3.2, brake_turn_bonus: 1.25, lateral_grip: 20.0, stick_deadzone: 0.15,
   drift_min_speed: 6.5, drift_lateral_grip: 3.8, drift_turn_multiplier: 1.45, drift_drag: 5.5, drift_min_whip_time: 0.35,
   drift_whip_boost: 3.5, grip_recovery_rate: 45.0, drift_throttle_speed_fraction: 0.85, drift_sustain_fraction: 0.6, drift_grip_transfer: 0.85,
-  max_lean_angle: 0.062, drift_lean_multiplier: 1.35,
+  max_lean_angle: 0.062, drift_lean_multiplier: 1.3,
   whip_slam_window: 2.5, whip_slam_min_speed: 10.0, whip_slam_hit_stop: 0.085, whip_slam_shake_strength: 0.6, whip_slam_shake_seconds: 0.25,
   bounce_restitution: 0.35, bounce_min_normal_speed: 6.0, bounce_min_head_on: 0.4, bounce_grip_seconds: 0.2, bounce_lateral_grip: 3.0,
   bounce_cooldown: 0.25, bounce_shake_strength: 0.3, bounce_shake_seconds: 0.15,

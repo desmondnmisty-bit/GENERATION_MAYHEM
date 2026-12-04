@@ -14,6 +14,7 @@ import { Beam, DamageNumbers, Particles, Transients } from './fx';
 import { Input } from './input';
 import { SkateState, SKATER_STATS, deadzone, smoothDamp, smoothDampAngle, type SkateEvents } from './skate';
 import { DriftVfx } from './driftvfx';
+import { HERO_HEIGHT, V002_WARRIG_URLS, SKATE_POSES, SkatePosePicker, SkaterWheelDriver, dressSkaterRig } from './skaterrig';
 import { GATE_Z, World, X_EDGE, X_MIN, ZONES } from './world';
 
 const C = (h: number) => new THREE.Color(h);
@@ -328,7 +329,7 @@ export class Game {
       sfx.clang(); this.vixen.squash = 0.5;
     }
     // power-slide sparks / screech follow / FOV kick decay
-    this.dvfx.update(dt, this.sk, this.vixen.pos, this.vixen.y, this.vixen.heading, d);
+    this.dvfx.update(dt, this.sk, this.vixen.pos, this.vixen.y, this.vixen.heading, d, this.vixen.grounded, this.vixen.speed);
     // rig roll (Godot SkaterWheelDriver): side speed incl. carve term, capped at max_lean_angle (x1.35 in a drift)
     const sk = this.sk, v = this.vixen;
     const side = sk.lateralSpeed - this.skateTurnRate * sk.forwardSpeed * 0.25;
@@ -391,30 +392,65 @@ export class Game {
    *  Idle_Skate / Locomotion_Fwd at 1.2 m/s, root motion off, and the procedural stand-in tires are hidden so the
    *  model's own review wheels show (Vixen's hollow bicycle-spoke wheels are a KNOWN review defect, kept on purpose). */
   preparedRigs: PreparedRig[] = [];
+  /** Godot SkaterWheelDriver per hung v002 rig (spin, carve lean, ground lock, camber) */
+  wheelDrivers: { key: string; d: SkaterWheelDriver }[] = [];
+  vixenPose = new SkatePosePicker();
+  rigSlotCounts: Record<string, Record<string, number>> = {};
+  /** Godot WarRigVisual.hang() + SkaterRigDresser + SkaterWheelDriver for the v002 re-export (skater-rules-1202 b6186aa):
+   *  HERO_HEIGHT 1.8 m, tire bottom on Y = 0, no XZ re-centre, shipped Wheel_L / Wheel_R adopted, neon slot emissive 3.0,
+   *  body slots -> Mat_Armor_Matte / Mat_Metal_Silver, Lean_* / Drift_* poses on the SkatePawn (Vixen), 0.2 s blends.
+   *  The v001 GLBs stay in public/warrigs/prepared (unused), like Godot keeps them on disk. */
   hangWarRig(root: THREE.Object3D, key: string, actor?: Actor) {
-    const url = WARRIG_URLS[key]; if (!url) return;
-    root.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-    const bb0 = new THREE.Box3(); root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.geometry.computeBoundingBox(); bb0.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld).applyMatrix4(inv)); } });
-    const H = bb0.isEmpty() ? 1.7 : Math.max(1.2, bb0.max.y - bb0.min.y);
+    const url = V002_WARRIG_URLS[key] ?? WARRIG_URLS[key]; if (!url) return;
     new GLTFLoader().load(url, (g) => {
-      const m = g.scene; m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m); const sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      const sc = H / sz.y; m.scale.setScalar(sc); m.position.set(-c.x * sc, -bb.min.y * sc, -c.z * sc);
+      const m = g.scene; m.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(m); const sz = bb.getSize(new THREE.Vector3());
+      const sc = HERO_HEIGHT / Math.max(1e-4, sz.y);
+      m.scale.setScalar(sc); m.position.set(0, -bb.min.y * sc, 0);
       const holder = new THREE.Group(); holder.name = key + '-warrig-mesh'; holder.userData.prepared = true; holder.add(m);
+      holder.rotation.y = Math.PI; // v002 faces glTF -Z; web forward is +Z (Godot yaw_offset 0 vs its -Z forward)
+      const lean = new THREE.Group(); lean.name = key + '-rig-lean'; lean.add(holder); // Godot VisualRoot (rig_root): the carve lean pivots at the floor
+      holder.updateMatrixWorld(true);
+      const dressed = dressSkaterRig(m, sc); this.rigSlotCounts[key] = dressed.slotCounts;
       const cm = actor?.cm;
       holder.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.castShadow = true; me.receiveShadow = true; me.frustumCulled = false;
         if (cm) { const arr = Array.isArray(me.material) ? me.material : [me.material]; for (const mm of arr) { addFlash(mm); cm.mats.push(mm); } } } });
       root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.visible = false; });
-      root.traverse((o) => { if (o.name === 'warrig-standin-tire') o.visible = false; }); // Unity: no procedural substitute tires over the review wheels
-      root.add(holder);
+      root.traverse((o) => { if (o.name === 'warrig-standin-tire') o.visible = false; }); // the shipped wheels replace the procedural stand-ins
+      root.add(lean);
+      // tire bottom on Y = 0 (SkaterRigDresser lowest tire vertex at the rest pose)
+      lean.updateMatrixWorld(true);
+      if (dressed.wheels.length) {
+        const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(); let low = Infinity; const p = new THREE.Vector3();
+        for (const w of dressed.wheels) w.node.traverse((o) => { const me = o as THREE.Mesh; if (!me.isMesh) return; const pa = me.geometry.getAttribute('position');
+          for (let i = 0; i < pa.count; i++) { p.fromBufferAttribute(pa, i).applyMatrix4(me.matrixWorld).applyMatrix4(inv); low = Math.min(low, p.y); } });
+        if (isFinite(low)) m.position.y -= low / Math.max(1e-6, holder.scale.y);
+      }
+      if (actor && dressed.wheels.length) {
+        const r = dressed.wheels.reduce((a, w) => a + w.radius, 0) / dressed.wheels.length;
+        const d = new SkaterWheelDriver(actor, root, lean, m, dressed.wheels, r);
+        if (actor === this.vixen) { d.rollSource = () => this.skRoll; d.drifting = () => this.sk.isDrifting; }
+        this.wheelDrivers.push({ key, d });
+        if (actor === this.vixen) {
+          // DriftVFXController._on_rig_hung: sparks at the wheel contact patches
+          root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+          const xs = dressed.wheels.map((w) => new THREE.Vector3().setFromMatrixPosition(w.node.matrixWorld).applyMatrix4(inv));
+          this.dvfx.setTrack(Math.abs(xs[0].x - xs[xs.length - 1].x) / 2, (xs[0].z + xs[xs.length - 1].z) / 2);
+        }
+      }
       if (g.animations.length) {
         const mixer = new THREE.AnimationMixer(m); const actions: Record<string, THREE.AnimationAction> = {};
         for (const clip of g.animations) actions[clip.name] = mixer.clipAction(inPlaceClip(clip));
-        const r: PreparedRig = { key, mixer, actions, state: '', speedOf: () => actor ? actor.speed : 0 };
+        const r: PreparedRig = { key, mixer, actions, state: '', speedOf: () => actor ? actor.speed : 0, blend: SKATE_POSES.blend };
+        if (actor === this.vixen) r.pose = () => this.vixenPose.pick(this.sk.steerInput, this.sk.isDrifting, actor.speed, (n) => !!actions[n]);
         tickPreparedRig(r, 0); this.preparedRigs.push(r);
       }
-      console.info('[GM] Prepared war-rig hung:', key, 'h', H.toFixed(2), 'clips', g.animations.length);
+      console.info('[GM] v002 war-rig hung:', key, 'h', HERO_HEIGHT.toFixed(2), 'clips', g.animations.length, 'wheels', dressed.wheels.length, JSON.stringify(dressed.slotCounts));
     }, undefined, (e) => console.error('[GM] PREPARED WAR-RIG FAILED — keeping old body + stand-in tires for', key, e));
+  }
+  /** SkaterWheelDriver ticks after the mixers and syncVisual of this frame (Godot process_priority 1000). */
+  tickWheelDrivers(dt: number) {
+    for (const { d } of this.wheelDrivers) { d.physics(dt); d.process(dt); }
   }
   // TEMP web stand-in until concept/3D redo: oversized skate wheels + chunky Sophisticated-Brutality cannon.
   addVixenKit(a: Actor) {
@@ -721,6 +757,11 @@ export class Game {
 
   // ------------------------------------------------------------------ main update
   update(rawDt: number) {
+    this.updateInner(rawDt);
+    const ddt = this.state === 'playing' ? Math.min(rawDt, 1 / 30) * (this.slowT > 0 ? 0.05 : 1) : rawDt;
+    this.tickWheelDrivers(this.hitstop > 0 && this.state === 'playing' ? 0 : ddt);
+  }
+  private updateInner(rawDt: number) {
     this.tickTires(rawDt);
     for (const r of this.preparedRigs) tickPreparedRig(r, rawDt);
     if (this.state !== 'playing') { this.updateCamera(rawDt, true); return; }
@@ -796,8 +837,8 @@ export class Game {
     const sk = this.sk, tm = inp.touchMove;
     const pinned = this.pinnedBy(v);
     const noInput = sling || pinned;
-    const thr = noInput ? 0 : deadzone(THREE.MathUtils.clamp((inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + tm.y, -1, 1));
-    const str = noInput ? 0 : deadzone(THREE.MathUtils.clamp((inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + tm.x, -1, 1));
+    const thr = noInput ? 0 : deadzone(THREE.MathUtils.clamp((inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + tm.y + deadzone(inp.padMove.y), -1, 1));
+    const str = noInput ? 0 : deadzone(THREE.MathUtils.clamp((inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + tm.x + deadzone(inp.padMove.x), -1, 1));
     if (inp.down('Space')) p.spaceT += dt; else p.spaceT = 0;
     sk.speedScale = rage ? 7.6 / 5.0 : 1; // web-only RAGE: +52% top speed (was 7.6 vs 5.0)
     sk.speedMultiplier = v.stunT > 0 ? 0.45 : 1;
@@ -2479,6 +2520,28 @@ export class Game {
       winDock: () => { g.gateOpen = true; g.win(); },
       downPayton: () => { const al = g.allies.find((x) => x.key === 'payton'); if (al) g.hurt(al.a, 9999, new THREE.Vector3(0, 0, -1), 0, { source: 'enemy' }); },
       assets: () => ({ loaded: Object.keys(Assets.gltf), failed: Assets.failed, clips: Object.keys(Assets.clips) }),
+      /** v002 rig probes (Godot SkaterCalibration analogues) */
+      rigs: () => g.wheelDrivers.map(({ key, d }) => ({ key, wheels: d.wheels.length, radius: d.wheelRadius, roll: d.roll, rigCorr: d.rigCorrection, wheelCorr: d.wheelCorrection,
+        neon: d.wheels.map((w) => '#' + w.neon.getHexString()), lows: d.wheels.map((_, i) => d.contactLow(i) - d.body.y), state: g.preparedRigs.find((r) => r.key === key)?.state, slots: g.rigSlotCounts[key], scale: d.instance.scale.y })),
+      skid: () => ({ target: g.dvfx.skidTarget, smoothed: g.dvfx.smoothed, db: g.dvfx.skidDb, starts: g.dvfx.screechStartCount, chirps: g.dvfx.chirpCount, playing: sfx.screeching, ready: sfx.screechReady }),
+      actorOf: (key: string) => { const a = key === 'vixen' ? g.vixen : key === 'kailee' ? g.kailee : g.allies.find((x) => x.key === key)?.a; return a ? { x: a.pos.x, z: a.pos.z, y: a.y, heading: a.heading } : null; },
+      placeActor: (key: string, x: number, z: number, hdg: number) => { const a = key === 'vixen' ? g.vixen : key === 'kailee' ? g.kailee : g.allies.find((x) => x.key === key)?.a; if (!a) return false; a.pos.set(x, 0, z); a.vel.set(0, 0, 0); a.y = 0; a.heading = hdg; a.syncVisual(0, 0); return true; },
+      /** SkaterCalibration.frame(preset) in the web frame (Godot fwd = -basis.z -> web (sin h, 0, cos h); right = (-cos h, 0, sin h)) */
+      frameRig: (key: string, preset: string, clip?: string) => {
+        const a = key === 'vixen' ? g.vixen : key === 'kailee' ? g.kailee : g.allies.find((x) => x.key === key)?.a; if (!a) return false;
+        const r = g.preparedRigs.find((x) => x.key === key);
+        if (r && clip && r.actions[clip]) { r.mixer.stopAllAction(); const ac = r.actions[clip]; ac.reset().play(); r.mixer.setTime(0); r.mixer.update(0.5); r.state = clip; r.pose = () => clip; }
+        else if (r) { r.pose = () => 'Idle_Skate'; }
+        const p = new THREE.Vector3(a.pos.x, a.y, a.pos.z), f = new THREE.Vector3(Math.sin(a.heading), 0, Math.cos(a.heading)), rt = new THREE.Vector3(-Math.cos(a.heading), 0, Math.sin(a.heading)), up = new THREE.Vector3(0, 1, 0);
+        const cam = g.camera; let look = p.clone();
+        if (preset === 'front') { cam.position.copy(p).addScaledVector(f, 4.2).addScaledVector(up, 1.1); look = p.clone().addScaledVector(up, 0.85); cam.fov = 40; }
+        else if (preset === 'side') { cam.position.copy(p).addScaledVector(rt, 4.2).addScaledVector(up, 0.9); look = p.clone().addScaledVector(up, 0.8); cam.fov = 40; }
+        else if (preset === 'wheel') { cam.position.copy(p).addScaledVector(rt, 1.5).addScaledVector(f, 0.6).addScaledVector(up, 0.55); look = p.clone().addScaledVector(rt, 0.45).addScaledVector(up, 0.3); cam.fov = 45; }
+        else { cam.position.copy(p).addScaledVector(rt, 2.4).addScaledVector(up, 1.0).addScaledVector(f, 3.2); look = p.clone().addScaledVector(up, 0.8); cam.fov = 50; }
+        cam.up.set(0, 1, 0); cam.lookAt(look); cam.updateProjectionMatrix();
+        g.tickWheelDrivers(1 / 60);
+        return true;
+      },
     };
   }
 }

@@ -6,6 +6,10 @@ export class Input {
   mouseDY = 0;
   locked = false;
   touchMove = { x: 0, y: 0 };
+  /** Gamepad left stick (x = right, y = forward), raw -1..1; the game applies SkaterStats.stick_deadzone 0.15. */
+  padMove = { x: 0, y: 0 };
+  padConnected = false;
+  private padHeld = new Set<string>();
   isTouch = false;
   private canvas: HTMLCanvasElement;
   onLockChange: (locked: boolean) => void = () => {};
@@ -48,6 +52,34 @@ export class Input {
   hit(...codes: string[]) { return codes.some((c) => this.pressed.has(c)); }
   press(code: string) { this.pressed.add(code); }
   endFrame() { this.pressed.clear(); this.mouseDX = 0; this.mouseDY = 0; }
+
+  /** Godot project.godot [input] joypad bindings on the W3C standard mapping (buttons: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT,
+   *  9 Start, 11 R3, 12-15 d-pad). Each mapped button behaves like its keyboard key (synthetic keydown / keyup, so menus and pause work too):
+   *  A = brake / confirm (Space), RT = fast gear (Shift, Godot `jump`), R3 = drift (C), X = light attack (J), Y = heavy / sonic (K),
+   *  LB + Y = Shatter Slingshot (E, Godot pad combo), B = check (F), Start = pause (Escape), d-pad = WASD. Left stick = analog move. */
+  pollGamepad() {
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = Array.from(pads || []).find((p) => p && p.connected) || null;
+    this.padConnected = !!gp;
+    const want = new Set<string>();
+    if (gp) {
+      const b = (i: number) => !!gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5);
+      this.padMove.x = gp.axes[0] ?? 0; this.padMove.y = -(gp.axes[1] ?? 0);
+      if (b(0)) want.add('Space');
+      if (b(1)) want.add('KeyF');
+      if (b(2)) want.add('KeyJ');
+      if (b(3)) want.add(b(4) ? 'KeyE' : 'KeyK');
+      if (b(7)) want.add('ShiftLeft');
+      if (b(9)) want.add('Escape');
+      if (b(11)) want.add('KeyC');
+      if (b(12)) want.add('KeyW');
+      if (b(13)) want.add('KeyS');
+      if (b(14)) want.add('KeyA');
+      if (b(15)) want.add('KeyD');
+    } else { this.padMove.x = 0; this.padMove.y = 0; }
+    for (const c of want) if (!this.padHeld.has(c)) { this.padHeld.add(c); window.dispatchEvent(new KeyboardEvent('keydown', { code: c, key: c === 'Space' ? ' ' : c })); }
+    for (const c of Array.from(this.padHeld)) if (!want.has(c)) { this.padHeld.delete(c); window.dispatchEvent(new KeyboardEvent('keyup', { code: c, key: c })); }
+  }
 
   bindTouch(onPause: () => void) {
     const root = document.getElementById('touch')!;

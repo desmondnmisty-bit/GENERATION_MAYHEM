@@ -28,6 +28,7 @@ let quality: 'HIGH' | 'LOW' = lowEnd ? 'LOW' : 'HIGH';
 renderer.shadowMap.enabled = quality === 'HIGH';
 let composer: EffectComposer | null = null;
 let bloom: UnrealBloomPass | null = null;
+const GODOT_GLOW = { threshold: 1.0, dock: 0.6, hyperdrive: 0.8 };
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -43,7 +44,8 @@ function resize() {
 function setupComposer() {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.85, 0.55, 0.62);
+  // Godot WorldEnvironment glow (dockyard.tscn / hyperdrive.tscn): additive, glow_hdr_threshold 1.0, glow_intensity 0.6 Dock / 0.8 Hyperdrive (radius kept)
+  bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), GODOT_GLOW.dock, 0.55, GODOT_GLOW.threshold);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 }
@@ -191,6 +193,8 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.1);
   if (!game) return;
+  input.pollGamepad(); // Godot joypad bindings (standard mapping)
+  if (bloom) bloom.strength = game.level === 2 ? GODOT_GLOW.hyperdrive : GODOT_GLOW.dock;
   if (!(window as any).__gmHold) game.update(dt); // __gmHold: headless tests step the sim themselves via __gm.sim()
   renderer.info.reset();
   if (game.state !== 'title') game.dmg.update(dt, camera, window.innerWidth, window.innerHeight);
