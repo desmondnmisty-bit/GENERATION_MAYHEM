@@ -61,12 +61,14 @@ export const Tasks = {
 };
 
 // ---------------------------------------------------------------- InputConfig (Godot InputDefaults.build)
-type Bind = { k?: string; m?: number; b?: number; a?: [number, number] };
+export type Bind = { k?: string; m?: number; b?: number; a?: [number, number] };
+/** KeyboardEvent.code -> Godot physical keycode identity (KEY_SHIFT etc. match either side) */
+export const normCode = (c: string) => c.replace(/^(Shift|Control|Alt|Meta)(Left|Right)$/, '$1');
 const DEFAULTS: Record<string, Bind[]> = {
   move_forward: [{ k: 'KeyW' }, { a: [1, -1] }, { b: 12 }], move_back: [{ k: 'KeyS' }, { a: [1, 1] }, { b: 13 }],
   move_left: [{ k: 'KeyA' }, { a: [0, -1] }, { b: 14 }], move_right: [{ k: 'KeyD' }, { a: [0, 1] }, { b: 15 }],
   brake: [{ k: 'Space' }, { b: 0 }], drift: [{ k: 'KeyC' }, { b: 11 }],
-  jump: [{ k: 'ShiftLeft' }, { k: 'ShiftRight' }, { b: 7 }], trick: [{ k: 'KeyJ' }, { b: 6 }],
+  jump: [{ k: 'Shift' }, { b: 7 }], trick: [{ k: 'KeyJ' }, { b: 6 }],
   light_attack: [{ k: 'KeyK' }, { m: 0 }, { b: 2 }], heavy_attack: [{ k: 'KeyL' }, { m: 2 }, { b: 3 }],
   check: [{ k: 'KeyE' }, { b: 1 }], block: [{ k: 'KeyQ' }, { b: 4 }], lock_on: [{ k: 'Tab' }, { m: 1 }, { b: 5 }],
   shatter_slingshot: [{ k: 'KeyF' }, { k: 'KeyY' }], pause: [{ k: 'Escape' }, { b: 9 }],
@@ -75,6 +77,29 @@ const DEFAULTS: Record<string, Bind[]> = {
 };
 const MOVE_ACTIONS = ['move_forward', 'move_back', 'move_left', 'move_right', 'brake'];
 const deadzoneFor = (a: string) => (MOVE_ACTIONS.includes(a) ? 0.15 : 0.3);
+/** InputDefaults.REBINDABLE: rebindable gameplay actions in remap-overlay order */
+export const REBINDABLE: [string, string][] = [
+  ['move_forward', 'MOVE UP'], ['move_back', 'MOVE DOWN'], ['move_left', 'MOVE LEFT'], ['move_right', 'MOVE RIGHT'],
+  ['brake', 'BRAKE'], ['drift', 'POWER-SLIDE / DERBY WHIP'], ['jump', 'JUMP / FAST GEAR'], ['trick', 'TRICK'],
+  ['light_attack', 'LIGHT ATTACK'], ['heavy_attack', 'HEAVY ATTACK'], ['check', 'CHECK'],
+  ['block', 'BLOCK'], ['lock_on', 'LOCK ON'], ['shatter_slingshot', 'SHATTER-SLINGSHOT'], ['pause', 'PAUSE'],
+];
+export const isPadBind = (b: Bind) => b.b !== undefined || b.a !== undefined;
+const KEY_NAMES: Record<string, string> = { Space: 'SPACE', Escape: 'ESCAPE', Tab: 'TAB', Enter: 'ENTER', NumpadEnter: 'KP ENTER', Backspace: 'BACKSPACE', Shift: 'SHIFT', Control: 'CTRL', Alt: 'ALT', Meta: 'META', ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Quote: 'APOSTROPHE', Backquote: 'QUOTELEFT', CapsLock: 'CAPSLOCK', Delete: 'DELETE', Insert: 'INSERT', Home: 'HOME', End: 'END', PageUp: 'PAGEUP', PageDown: 'PAGEDOWN', ContextMenu: 'MENU' };
+// web standard-mapping button -> Godot JoyButton name (LT / RT are trigger axes in Godot, buttons 6 / 7 here)
+const PAD_NAMES: Record<number, string> = { 0: 'A / CROSS', 1: 'B / CIRCLE', 2: 'X / SQUARE', 3: 'Y / TRIANGLE', 4: 'LB / L1', 5: 'RB / R1', 6: 'LT / L2', 7: 'RT / R2', 8: 'BACK', 9: 'START', 10: 'L3', 11: 'R3', 12: 'D-PAD UP', 13: 'D-PAD DOWN', 14: 'D-PAD LEFT', 15: 'D-PAD RIGHT' };
+const GODOT_MOUSE: Record<number, number> = { 3: 8, 4: 9 };
+/** InputDefaults.describe */
+export function describeBind(b: Bind | undefined): string {
+  if (!b) return '—';
+  if (b.k) { const k = b.k; if (KEY_NAMES[k]) return KEY_NAMES[k]; let m = /^Key([A-Z])$/.exec(k); if (m) return m[1]; m = /^Digit(\d)$/.exec(k); if (m) return m[1]; m = /^Numpad(.+)$/.exec(k); if (m) return 'KP ' + m[1].toUpperCase(); return k.toUpperCase(); }
+  if (b.m !== undefined) return b.m === 0 ? 'LEFT CLICK' : b.m === 2 ? 'RIGHT CLICK' : b.m === 1 ? 'MIDDLE CLICK' : `MOUSE ${GODOT_MOUSE[b.m] ?? b.m + 1}`;
+  if (b.b !== undefined) return PAD_NAMES[b.b] ?? `PAD ${b.b}`;
+  if (b.a) { const [ax, v] = b.a; if (ax === 0) return 'LEFT STICK ' + (v > 0 ? 'RIGHT' : 'LEFT'); if (ax === 1) return 'LEFT STICK ' + (v > 0 ? 'DOWN' : 'UP'); return `AXIS ${ax}`; }
+  return '—';
+}
+const BIND_KEY = (p: number) => `gm_bindings_p${p}`;
+const clone = (d: Record<string, Bind[]>) => JSON.parse(JSON.stringify(d)) as Record<string, Bind[]>;
 
 class InputConfigImpl {
   gameplayEnabled = true;
@@ -85,20 +110,37 @@ class InputConfigImpl {
   private padDown = new Set<string>(); padConnected = false;
   private bindsByKey = new Map<string, string[]>(); private bindsByMouse = new Map<number, string[]>();
   ctx: 'phys' | 'proc' = 'proc';
-  attached = false;
-  constructor() {
-    for (const [a, list] of Object.entries(DEFAULTS)) for (const b of list) {
+  attached = false; playerIndex = 0;
+  binds: Record<string, Bind[]> = clone(DEFAULTS);
+  private listeners: (() => void)[] = [];
+  constructor() { this.loadOverrides(); this.reindex(); }
+  private reindex() {
+    this.bindsByKey.clear(); this.bindsByMouse.clear();
+    for (const [a, list] of Object.entries(this.binds)) for (const b of list) {
       if (b.k) this.bindsByKey.set(b.k, [...(this.bindsByKey.get(b.k) ?? []), a]);
       if (b.m !== undefined) this.bindsByMouse.set(b.m, [...(this.bindsByMouse.get(b.m) ?? []), a]);
     }
+    for (const f of this.listeners) f();
   }
+  onBindingsChanged(f: () => void) { this.listeners.push(f); return () => { this.listeners = this.listeners.filter((x) => x !== f); }; }
+  eventsFor(a: string): Bind[] { return this.binds[a] ?? []; }
+  /** InputConfig.replace_event: index < 0 appends */
+  replaceEvent(a: string, index: number, b: Bind) { const l = [...(this.binds[a] ?? [])]; if (index < 0 || index >= l.length) l.push(b); else l[index] = b; this.binds[a] = l; this.reindex(); }
+  saveOverrides() { const o: Record<string, Bind[]> = {}; for (const [a] of REBINDABLE) o[a] = this.binds[a] ?? []; try { localStorage.setItem(BIND_KEY(this.playerIndex), JSON.stringify(o)); } catch { /* */ } }
+  loadOverrides(): boolean {
+    let o: Record<string, Bind[]> | null = null; try { o = JSON.parse(localStorage.getItem(BIND_KEY(this.playerIndex)) ?? 'null'); } catch { o = null; }
+    if (!o) return false; for (const [a] of REBINDABLE) if (Array.isArray(o[a])) this.binds[a] = o[a]; this.reindex(); return true;
+  }
+  resetOverrides() { this.binds = clone(DEFAULTS); try { localStorage.removeItem(BIND_KEY(this.playerIndex)); } catch { /* */ } this.reindex(); }
+  /** consume pending edges (scene change: presses made in the previous scene don't leak into this one) */
+  flush() { this.snapshot('phys'); this.snapshot('proc'); }
   attach(canvas: HTMLElement) {
     if (this.attached) return; this.attached = true;
     window.addEventListener('keydown', (e) => {
       if (['Space', 'Tab', 'ShiftLeft', 'ArrowUp', 'ArrowDown'].includes(e.code) && (window as any).__gdActive) e.preventDefault();
-      if (e.repeat) return; this.keys.add(e.code); for (const a of this.bindsByKey.get(e.code) ?? []) this.bump(a);
+      if (e.repeat) return; const c = normCode(e.code); this.keys.add(c); for (const a of this.bindsByKey.get(c) ?? []) this.bump(a);
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => this.keys.delete(normCode(e.code)));
     window.addEventListener('blur', () => { this.keys.clear(); this.mouse.clear(); });
     canvas.addEventListener('mousedown', (e) => { this.mouse.add(e.button); for (const a of this.bindsByMouse.get(e.button) ?? []) this.bump(a); if (e.button === 1) e.preventDefault(); });
     window.addEventListener('mouseup', (e) => this.mouse.delete(e.button));
@@ -115,7 +157,7 @@ class InputConfigImpl {
     const pads = (navigator.getGamepads?.() ?? []).filter(Boolean) as Gamepad[];
     this.padConnected = pads.length > 0;
     const now = new Set<string>();
-    for (const p of pads) for (const [a, list] of Object.entries(DEFAULTS)) for (const b of list) {
+    for (const p of pads) for (const [a, list] of Object.entries(this.binds)) for (const b of list) {
       if (b.b !== undefined && p.buttons[b.b] && (p.buttons[b.b].pressed || p.buttons[b.b].value > deadzoneFor(a))) now.add(a);
       if (b.a && p.axes[b.a[0]] !== undefined && p.axes[b.a[0]] * b.a[1] > deadzoneFor(a)) now.add(a);
     }
@@ -127,7 +169,7 @@ class InputConfigImpl {
   strength(a: string): number {
     if (!this.gameplayEnabled) return 0;
     let s = 0;
-    for (const b of DEFAULTS[a] ?? []) {
+    for (const b of this.binds[a] ?? []) {
       if (b.k && this.keys.has(b.k)) s = 1;
       if (b.m !== undefined && this.mouse.has(b.m)) s = 1;
       for (const p of this.padState) {
@@ -144,7 +186,7 @@ class InputConfigImpl {
   axis(neg: string, pos: string) { return this.strength(pos) - this.strength(neg); }
   /** Input.get_vector(move_left, move_right, move_back, move_forward).limit_length(1) */
   moveVector(): THREE.Vector2 { if (!this.gameplayEnabled) return new THREE.Vector2(); const v = new THREE.Vector2(this.axis('move_left', 'move_right'), this.axis('move_back', 'move_forward')); if (v.length() > 1) v.normalize(); return v; }
-  heldOnGamepad(a: string) { for (const b of DEFAULTS[a] ?? []) if (b.b !== undefined) for (const p of this.padState) if (p.buttons[b.b]?.pressed) return true; return false; }
+  heldOnGamepad(a: string) { for (const b of this.binds[a] ?? []) if (b.b !== undefined) for (const p of this.padState) if (p.buttons[b.b]?.pressed) return true; return false; }
   /** test hook: synthesize a press (counts as a key event) */
   tap(a: string) { this.bump(a); }
 }

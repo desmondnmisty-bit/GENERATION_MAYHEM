@@ -7,32 +7,12 @@ import type { SkatePawn } from './pawn';
 import type { AllyAI } from './ai';
 import type { MatchDirector, ShatterSlingshot, MomsChaosMeter, SlingshotFinisher } from './match';
 import { MatchState } from './match';
+import { loadFonts, tinted, setFont } from './ui';
 
-const UI = 'gd/ui/', FONTS = 'gd/fonts/';
+const UI = 'gd/ui/';
 const css = (r: number, g: number, b: number, a = 1) => `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${a})`;
 const KAILEE_BLUE = [0.15, 0.45, 1], VIXEN_RED = [0.9, 0.12, 0.12], BRIANNA = [0.02, 0.45, 0.25], PAYTON = [1, 0.85, 0.1], CHAOS = [1, 0.35, 0.75], SYN = [0.2, 0.9, 1], SHATTER_ORANGE = [1, 0.45, 0.05];
 const HELP = '<b>CONTROLS</b>  (H hides this · Esc / Start: pause + rebind)<br>WASD / left stick: skate     Left Shift / RT: jump+fast gear     Space / A (hold): brake     J / LT: air trick<br>K / LMB / X: light (Jab › Cross › Kick)<br>L / RMB / Y: heavy (Elbow › Heavy Kick)   in the air: Ramp Slam<br>E / B: Check (shove, revives family)<br>Q / LB (hold): block     Tab / MMB / RB: lock-on<br>F or Y key (pad: hold LB + Y): SHATTER-SLINGSHOT when Mom\'s Chaos is FULL<br>R: restart the fight<br>Iron Rose Syndicate Brutes. Stay with your family.';
-
-let fontsLoaded = false;
-function loadFonts() {
-  if (fontsLoaded) return; fontsLoaded = true;
-  const st = document.createElement('style');
-  st.textContent = `@font-face{font-family:GMOswaldBold;src:url(${FONTS}GM_Oswald_Bold.ttf)}@font-face{font-family:GMOswaldMedium;src:url(${FONTS}GM_Oswald_Medium.ttf)}@font-face{font-family:GMCinzel;src:url(${FONTS}GM_Cinzel_Bold.ttf)}
-  .gdhud{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;overflow:hidden;z-index:50;font-family:GMOswaldBold}
-  .gdhud .b{position:absolute;box-sizing:border-box}
-  .gdhud .lbl{position:absolute;inset:0;display:flex;align-items:center;white-space:pre-wrap;word-break:normal;paint-order:stroke fill;line-height:1.2}
-  .gdhud .rich{position:absolute;inset:0;font-family:GMOswaldMedium;color:#fff;paint-order:stroke fill;-webkit-text-stroke:8px rgba(0,0,0,.85);white-space:pre-wrap;line-height:1.25}
-  .gdhud .rich b{font-family:GMOswaldBold;font-weight:normal}`;
-  document.head.appendChild(st);
-}
-const tintCache = new Map<string, string>();
-async function tinted(name: string, t: number[]): Promise<string> {
-  const key = name + t.join(','); const c = tintCache.get(key); if (c) return c;
-  const img = new Image(); img.src = UI + name + '.png'; await img.decode();
-  const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; const g = cv.getContext('2d')!; g.drawImage(img, 0, 0);
-  const d = g.getImageData(0, 0, cv.width, cv.height); for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= t[0]; d.data[i + 1] *= t[1]; d.data[i + 2] *= t[2]; d.data[i + 3] *= t[3] ?? 1; }
-  g.putImageData(d, 0, 0); const url = cv.toDataURL(); tintCache.set(key, url); return url;
-}
 
 export class MatchHUD {
   root: HTMLDivElement; private els: Record<string, HTMLElement> = {}; showHelp = true; endShown = false; specialUntil = 0;
@@ -57,7 +37,7 @@ export class MatchHUD {
   }
   private label(parent: HTMLElement, text: string, size: number, c: number[], align: 'left' | 'center' | 'right' = 'center', bold = true) {
     const l = document.createElement('div'); l.className = 'lbl'; l.textContent = text;
-    l.style.fontFamily = bold ? 'GMOswaldBold' : 'GMOswaldMedium'; l.style.fontSize = size + 'px'; l.style.color = css(c[0], c[1], c[2], c[3] ?? 1);
+    setFont(l, bold ? 'GMOswaldBold' : 'GMOswaldMedium'); l.style.fontSize = size + 'px'; l.style.color = css(c[0], c[1], c[2], c[3] ?? 1);
     l.style.justifyContent = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'; l.style.textAlign = align;
     const o = Math.max(2, Math.floor(size / 12)); (l.style as any).webkitTextStroke = `${o * 2}px rgba(0,0,0,0.85)`;
     parent.appendChild(l); return l;
@@ -102,7 +82,7 @@ export class MatchHUD {
     const ban = this.at(R, 0.5, 0.5, 0.5, 0.5, 0, 160, 1400, 110, 'Banner');
     const bb = document.createElement('div'); bb.className = 'b'; bb.style.inset = '0'; bb.style.background = `url(${UI}GMUI_Ribbon.png) 0 0 / 100% 100%`; bb.style.display = 'none'; ban.appendChild(bb); E.banBack = bb;
     E.banner = this.label(ban, '', 58, [1, 1, 1]);
-    const sp = this.at(R, 0.5, 0.5, 0.5, 0.5, 0, 60, 1200, 80, 'SpecialBanner'); E.special = this.label(sp, '', 64, KAILEE_BLUE); E.special.style.fontFamily = 'GMCinzel'; E.special.style.display = 'none';
+    const sp = this.at(R, 0.5, 0.5, 0.5, 0.5, 0, 60, 1200, 80, 'SpecialBanner'); E.special = this.label(sp, '', 64, KAILEE_BLUE); setFont(E.special, 'GMCinzel'); E.special.style.display = 'none';
     const help = this.at(R, 0, 1, 0, 1, 18, -18, 620, 320, 'Help'); const h = document.createElement('div'); h.className = 'rich'; h.style.fontSize = '16px'; h.innerHTML = HELP; help.appendChild(h); E.help = h;
     E.count = this.label(this.at(R, 1, 1, 1, 1, -24, -24, 420, 30, 'Count'), '', 20, [1, 0.45, 0.75], 'right');
     const ret = document.createElement('div'); ret.className = 'b'; ret.style.width = '70px'; ret.style.height = '70px'; ret.style.display = 'none'; R.appendChild(ret); E.reticle = ret;
@@ -110,7 +90,7 @@ export class MatchHUD {
       for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const t = document.createElement('div'); t.className = 'b'; t.style.left = cx * 48 + 'px'; t.style.top = cy * 48 + 'px'; t.style.width = '22px'; t.style.height = '22px'; t.style.background = `url(${u}) 0 0 / 100% 100%`; t.style.transform = `scale(${cx > 0.5 ? -1 : 1},${cy > 0.5 ? -1 : 1})`; ret.appendChild(t); }
     });
     const end = document.createElement('div'); end.className = 'b'; end.style.inset = '0'; end.style.background = 'rgba(0,0,0,0.65)'; end.style.display = 'none'; end.style.pointerEvents = 'auto'; R.appendChild(end); E.end = end;
-    E.endTitle = this.label(this.at(end, 0.5, 0.5, 0.5, 0.5, 0, 120, 1400, 120), '', 88, [1, 1, 1]); E.endTitle.style.fontFamily = 'GMCinzel';
+    E.endTitle = this.label(this.at(end, 0.5, 0.5, 0.5, 0.5, 0, 120, 1400, 120), '', 88, [1, 1, 1]); setFont(E.endTitle, 'GMCinzel');
     E.endSub = this.label(this.at(end, 0.5, 0.5, 0.5, 0.5, 0, 30, 1400, 64), '', 28, [1, 1, 1], 'center', false);
     const rb = this.at(end, 0.5, 0.5, 0.5, 0.5, 0, -70, 320, 74); const btn = document.createElement('button'); btn.textContent = 'RETRY  (R)';
     Object.assign(btn.style, { position: 'absolute', inset: '0', fontFamily: 'GMOswaldBold', fontSize: '32px', color: css(0.95, 0.3, 0.1), background: css(0.12, 0.12, 0.15), border: `3px solid ${css(0.95, 0.3, 0.1)}`, borderRadius: '2px', transform: 'skewX(4.6deg)', cursor: 'pointer' });

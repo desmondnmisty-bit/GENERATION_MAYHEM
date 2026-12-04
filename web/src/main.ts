@@ -9,6 +9,8 @@ import { sfx } from './audio';
 import { Game, type GameState } from './game';
 import { Input } from './input';
 import type { GdGame } from './gd/game';
+import { StartMenu, ColdOpen, Layer, full, label, WHITE } from './gd/ui';
+import { ControlsRemapOverlay } from './gd/remap';
 
 const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('c') as HTMLCanvasElement;
@@ -64,28 +66,54 @@ function applyQuality(soft = false) {
 let game: Game | null = null;
 // ---- Godot Dockyard port (src/gd): PLAY -> GdGame; Hyperdrive stays on the web Game ----
 let gd: GdGame | null = null; let gdLoading = false;
-async function startDock() {
-  if (gd || gdLoading || !game) return;
-  gdLoading = true; sfx.init(); sfx.ui();
-  game.resetRun(); game.setState('title'); show(null); $('hud').classList.add('hidden'); input.exitLock();
-  const ov = document.createElement('div'); ov.id = 'gd-loading'; ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font:700 28px sans-serif;letter-spacing:2px'; ov.textContent = 'LOADING DOCKYARD… 0%'; document.body.appendChild(ov);
-  try {
+// Godot flow (scripts/autoload/game_flow.gd): boot = cold open -> Dockyard; QUIT TO MENU -> StartMenu; PLAY / CONTINUE -> Dockyard.
+let dockPromise: Promise<GdGame | null> | null = null; let dockFrac = 0; let loadingEl: HTMLDivElement | null = null;
+function preloadDock(): Promise<GdGame | null> {
+  if (!dockPromise) dockPromise = (async () => {
     const { GdGame } = await import('./gd/game');
     const g = new GdGame(renderer, document.body, { ssao: quality === 'HIGH' });
-    await g.load((f) => { ov.textContent = `LOADING DOCKYARD… ${Math.round(f * 100)}%`; });
-    g.onQuit = () => leaveDock('title'); g.onHyperdrive = () => leaveDock('hyperdrive');
-    g.audio.setMuted(sfx.muted);
-    gd = g; (window as any).__gmd = g.debugApi(); (window as any).__gmd.ready = true;
-    canvas.focus();
-  } catch (e) { console.error(e); ov.textContent = 'Failed to load Dockyard: ' + e; gdLoading = false; return; }
-  ov.remove(); gdLoading = false; clock.getDelta();
+    await g.load((f) => { dockFrac = f; if (loadingEl) loadingEl.textContent = `LOADING DOCKYARD… ${Math.round(f * 100)}%`; });
+    return g;
+  })().catch((e) => { console.error(e); if (loadingEl) loadingEl.textContent = 'Failed to load Dockyard: ' + e; dockPromise = null; return null; });
+  return dockPromise;
+}
+async function startDock() {
+  if (gd || gdLoading) return;
+  gdLoading = true; sfx.init(); closeStartMenu();
+  if (game && game.state !== 'title') { game.resetRun(); game.setState('title'); }
+  show(null); $('hud').classList.add('hidden'); input.exitLock();
+  const ov = loadingEl = document.createElement('div'); ov.id = 'gd-loading'; ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font:700 28px sans-serif;letter-spacing:2px'; ov.textContent = `LOADING DOCKYARD… ${Math.round(dockFrac * 100)}%`; document.body.appendChild(ov);
+  const g = await preloadDock(); dockPromise = null;
+  if (!g) { gdLoading = false; return; }
+  g.onQuit = () => leaveDock('title'); g.onHyperdrive = () => leaveDock('hyperdrive');
+  g.audio.setMuted(sfx.muted); g.flushInput();
+  gd = g; (window as any).__gmd = g.debugApi(); (window as any).__gmd.ready = true;
+  canvas.focus();
+  ov.remove(); loadingEl = null; dockFrac = 0; gdLoading = false; clock.getDelta();
 }
 function leaveDock(to: 'title' | 'hyperdrive') {
   if (!gd) return; gd.dispose(); gd = null; (window as any).__gmd = null;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
-  if (!game) return;
-  if (to === 'title') { game.setState('title'); return; }
-  game.resetRun(); game.startLevel2(); game.setState('playing'); input.requestLock(); canvas.focus();
+  if (to === 'title') { openStartMenu(); return; }
+  void legacyReady.then(() => { if (!game) return; game.resetRun(); game.startLevel2(); game.setState('playing'); input.requestLock(); canvas.focus(); });
+}
+let startMenu: StartMenu | null = null;
+function openStartMenu() {
+  if (startMenu) return; input.exitLock(); sfx.stopMusic(); show(null); $('hud').classList.add('hidden');
+  startMenu = new StartMenu(document.body, {
+    play: () => void startDock(), cont: () => void startDock(),
+    settings: (parent, onClosed) => { const o = ControlsRemapOverlay.open(parent); o.closed = onClosed; },
+    quit: quitGame,
+  });
+  (window as any).__gmMenu = startMenu;
+}
+function closeStartMenu() { startMenu?.dispose(); startMenu = null; (window as any).__gmMenu = null; }
+/** StartMenu QUIT = get_tree().quit(). A page can't close itself unless script opened it, so the web build blanks to a closed screen. */
+function quitGame() {
+  closeStartMenu(); try { window.close(); } catch { /* */ }
+  const l = new Layer(document.body, 9000, 'Quit'); const r = full(l.root, 'Closed'); r.classList.add('stop'); r.style.background = '#000'; r.style.cursor = 'pointer';
+  label(r, 'GENERATION MAYHEM HAS CLOSED\n\nCLICK TO RETURN TO THE MENU', 30, [WHITE[0], WHITE[1], WHITE[2], 0.6], 'center', false);
+  r.addEventListener('click', () => { l.dispose(); openStartMenu(); });
 }
 const screens = ['screen-title', 'screen-howto', 'screen-credits', 'screen-pause', 'screen-win', 'screen-lose'];
 let creditsBackTo = 'screen-title';
@@ -98,7 +126,7 @@ function onState(s: GameState) {
   if (s === 'paused') { show('screen-pause'); input.exitLock(); }
   if (s === 'win') { show('screen-win'); $('win-stats').innerHTML = game!.statsHtml(); input.exitLock(); sfx.stopMusic(); }
   if (s === 'lose') { show('screen-lose'); $('lose-stats').innerHTML = game!.statsHtml(); input.exitLock(); sfx.stopMusic(); }
-  if (s === 'title') { show('screen-title'); input.exitLock(); sfx.stopMusic(); }
+  if (s === 'title') { show(null); input.exitLock(); sfx.stopMusic(); if (!gd && !gdLoading) openStartMenu(); }
   if (s === 'cutscene') { try { localStorage.setItem('gm_l2_unlocked', '1'); } catch { /* */ } show(null); input.exitLock(); playDockToHyperdrive().then(() => { if (!game) return; game.startLevel2(); game.setState('playing'); input.requestLock(); canvas.focus(); }); }
 }
 
@@ -164,7 +192,6 @@ $('btn-pause').addEventListener('click', (e) => { e.stopPropagation(); pause(); 
 function pause() { if (gd) { if (!gd.paused && !gd.director.isOver()) gd.pause(); return; } if (game && game.state === 'playing') game.setState('paused'); }
 
 // ---- button wiring (bound exactly once) ----
-$('btn-play').addEventListener('click', () => { void startDock(); });
 $('btn-howto').addEventListener('click', () => { sfx.init(); sfx.ui(); show('screen-howto'); });
 $('btn-howto-back').addEventListener('click', () => { sfx.ui(); show('screen-title'); });
 $('btn-credits').addEventListener('click', () => { sfx.init(); sfx.ui(); creditsBackTo = 'screen-title'; show('screen-credits'); });
@@ -178,9 +205,8 @@ $('btn-retry-l').addEventListener('click', () => startPlaying('retry'));
 for (const id of ['btn-menu-p', 'btn-menu-w', 'btn-menu-l']) $(id).addEventListener('click', () => { sfx.ui(); game?.resetRun(); game?.setState('title'); });
 $('btn-quality').addEventListener('click', () => { quality = quality === 'HIGH' ? 'LOW' : 'HIGH'; applyQuality(); });
 window.addEventListener('keydown', (e) => {
-  if (!game) return;
-  if (e.code === 'KeyM') { toggleMute(); gd?.audio.setMuted(sfx.muted); return; }
-  if (gd || gdLoading) return; // the Dockyard port reads its own InputConfig (Esc / Start = PauseMenu)
+  if (e.code === 'KeyM' && (gd || game)) { toggleMute(); gd?.audio.setMuted(sfx.muted); return; }
+  if (!game || gd || gdLoading || startMenu) return; // the Dockyard port reads its own InputConfig (Esc / Start = PauseMenu)
   if ((e.code === 'Escape' || e.code === 'KeyP') && game.state === 'playing') pause();
   else if ((e.code === 'KeyP' || e.code === 'Escape') && game.state === 'paused' && $('screen-pause').classList.contains('hidden') === false) startPlaying('resume');
 });
@@ -204,8 +230,6 @@ async function boot() {
   game.prewarm(renderer);
   renderer.compile(scene, camera);
   status.textContent = '';
-  const btn = $('btn-play') as HTMLButtonElement;
-  btn.disabled = false; btn.textContent = 'PLAY';
   (window as any).__gm = game.debugApi();
   (window as any).__gm.ready = true;
   (window as any).__gmAudioProbe = () => sfx.levels(); // LOCKSTEP 1107 audio probe
@@ -213,8 +237,8 @@ async function boot() {
   (window as any).__gm.renderInfo = () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures });
   (window as any).__gm.setQuality = (q: 'HIGH' | 'LOW') => { quality = q; applyQuality(); };
   (window as any).__gm.startDock = () => startDock();
+  (window as any).__gm.openStartMenu = () => openStartMenu();
   (window as any).__gm.startLegacy = () => startPlaying('new'); // web Game (Hyperdrive engine) for the legacy skate/v002 tests
-  if (new URLSearchParams(location.search).get('gd') === '1') void startDock();
 }
 
 // ---- main loop with automatic quality fallback ----
@@ -223,9 +247,8 @@ let fpsAcc = 0, fpsFrames = 0, slowSecs = 0;
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.1);
-  if (!game) return;
   if (gd) { if (!(window as any).__gmHold) gd.frame(dt); renderer.info.reset(); return; }
-  if (gdLoading) return;
+  if (!game || gdLoading || startMenu) return;
   input.pollGamepad(); // Godot joypad bindings (standard mapping)
   if (bloom) bloom.strength = game.level === 2 ? GODOT_GLOW.hyperdrive : GODOT_GLOW.dock;
   if (!(window as any).__gmHold) game.update(dt); // __gmHold: headless tests step the sim themselves via __gm.sim()
@@ -240,44 +263,15 @@ function frame() {
     else slowSecs = 0;
   }
 }
-boot().catch((e) => { console.error(e); $('load-status').textContent = 'Failed to load: ' + e; });
+// Boot: cold open (v003 cutjails / crate / survive, the movie Godot ships) while the Dockyard loads, then the Dockyard.
+// The legacy web Game (current Hyperdrive) boots after the Dockyard so it doesn't slow the first level.
+const params = new URLSearchParams(location.search);
+let legacyResolve: () => void = () => {}; const legacyReady = new Promise<void>((r) => { legacyResolve = r; });
+void preloadDock().finally(() => { boot().then(() => legacyResolve()).catch((e) => { console.error(e); $('load-status').textContent = 'Failed to load: ' + e; }); });
 frame();
-
-// ---- cold-open: movie ONLY from start (Misty 1105 — no cards; black while loading, muted autoplay) ----
-(() => {
-  const wrap = document.createElement('div');
-  wrap.id = 'cold-open';
-  wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;display:flex;align-items:center;justify-content:center;cursor:pointer';
-  const v = document.createElement('video');
-  v.src = 'intro/GM_ColdOpen_Full_v004_nocrawl.mp4';
-  v.muted = true; // autoplay-safe; unmute on first gesture
-  v.playsInline = true;
-  v.preload = 'auto';
-  v.setAttribute('playsinline', '');
-  v.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;background:#000';
-  const hint = document.createElement('div');
-  hint.textContent = 'CLICK OR ANY KEY TO SKIP';
-  hint.style.cssText = 'position:absolute;right:24px;top:20px;color:#fff8;font:700 16px sans-serif;letter-spacing:1px;padding:8px 14px;z-index:3';
-  wrap.append(v, hint); document.body.appendChild(wrap);
-  let donePhase = false;
-  const done = () => {
-    if (donePhase) return;
-    donePhase = true;
-    window.removeEventListener('keydown', onKey);
-    v.pause();
-    wrap.remove();
-  };
-  const unmute = () => { try { v.muted = false; v.volume = 1; } catch {} };
-  const onKey = (e: KeyboardEvent) => { e.preventDefault(); unmute(); done(); };
-  wrap.addEventListener('click', () => { unmute(); done(); });
-  window.addEventListener('keydown', onKey);
-  v.addEventListener('ended', () => done());
-  v.addEventListener('playing', () => { wrap.style.background = '#000'; });
-  const tryPlay = () => { v.play().catch(() => {}); };
-  if (v.readyState >= 2) tryPlay();
-  else { v.addEventListener('loadeddata', tryPlay, { once: true }); v.load(); }
-})();
-
+if (params.get('gd') === '1' || params.get('skip') === '1') void startDock();
+else if (params.get('menu') === '1') openStartMenu(); // deep link = Godot running scenes/ui/start_menu.tscn directly
+else new ColdOpen(document.body, () => void startDock());
 
 // Global first-gesture audio unlock (phones keep AudioContext suspended until a tap)
 const __unlock = () => { sfx.unlock(); (window as any).__gmAudio = () => sfx.ctx?.state; };

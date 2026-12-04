@@ -12,6 +12,8 @@ import { Fx, MomsChaosMeter, ShatterSlingshot, TrickChaosGain, SlingshotFinisher
 import { MatchHUD } from './hud';
 import { AudioManager } from './audio';
 import { GodotLook } from './look';
+import { Layer, Focus, setFont, full, panel, rect, label, button, vbox, PINK, CYAN, TOXIC } from './ui';
+import { ControlsRemapOverlay } from './remap';
 import { FighterAnimator } from './anim';
 import { hangWarRig, hangBrute, makeRoot, CharacterSpecials, type RigHandle } from './rig';
 import { Particles } from '../fx';
@@ -26,7 +28,7 @@ export class GdGame {
   vixen!: SkatePawn; allies: AllyAI[] = []; brutes: IronRoseBrute[] = []; visuals: Visual[] = [];
   chaos!: MomsChaosMeter; stub!: ShatterSlingshot; trickGain!: TrickChaosGain; finisher!: SlingshotFinisher; director!: MatchDirector; recovery!: SharedFallRecovery; hud!: MatchHUD;
   meds: MedPickup[] = []; medMat = new THREE.MeshStandardMaterial({ color: gcol(0.1, 1, 0.3), roughness: 0.4, metalness: 0, emissive: gcol(0.1, 1, 0.3), emissiveIntensity: 1.5 });
-  paused = false; private acc = 0; private pauseEl: HTMLDivElement | null = null; ready = false; frames = 0; physTicks = 0;
+  paused = false; private acc = 0; private pauseEl: HTMLDivElement | null = null; private pauseLayer: Layer | null = null; ready = false; frames = 0; physTicks = 0;
   camOverride: ((cam: THREE.PerspectiveCamera) => void) | null = null;
   onQuit: () => void = () => {}; onHyperdrive: () => void = () => {};
   private ctx: any;
@@ -170,7 +172,7 @@ export class GdGame {
     this.frames++;
     InputConfig.ctx = 'proc'; InputConfig.snapshot('proc');
     // PauseMenu._unhandled_input (process_mode ALWAYS)
-    if (InputConfig.pressedAny('pause') && !this.director.isOver()) { if (this.paused) this.resume(); else this.pause(); }
+    if (InputConfig.pressedAny('pause') && !ControlsRemapOverlay.anyOpen && !this.director.isOver()) { if (this.paused) this.resume(); else this.pause(); }
     const dt = this.paused ? 0 : realDt * GameFlow.timeScale;
     if (!this.paused) GameFlow.now += dt;
     GameFlow.tickReal();
@@ -206,26 +208,24 @@ export class GdGame {
 
   // ---------------------------------------------------------------- PauseMenu (scripts/ui/pause_menu.gd)
   pause() {
-    this.paused = true; GameFlow.paused = true; InputConfig.gameplayEnabled = false; this.audio.ctx?.suspend();
-    const o = document.createElement('div'); o.className = 'gdhud gdpause'; o.style.pointerEvents = 'auto'; this.pauseEl = o; this.container.appendChild(o);
-    const px = (c: number[]) => `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`;
-    const PINK = [1, 0.12, 0.6], CYAN = [0.1, 0.95, 1], TOXIC = [0.4, 1, 0.12];
-    o.innerHTML = `<div class="b" style="inset:0;background:rgba(0,0,0,.8)"></div>
-      <div class="b" style="left:30%;width:40%;bottom:72%;height:0.7%;background:${px(PINK)}"></div>
-      <div class="b" style="left:0;width:100%;bottom:74%;height:12%"><div class="lbl" style="justify-content:center;font-family:GMCinzel;font-size:84px;color:${px(PINK)};-webkit-text-stroke:${2 * 7}px rgba(0,0,0,.85)">PAUSED</div></div>
-      <div class="b gdbtns" style="left:calc(50% - 260px);width:520px;top:30%;display:flex;flex-direction:column;gap:22px"></div>`;
-    const list = o.querySelector('.gdbtns') as HTMLDivElement;
-    const btn = (t: string, c: number[], fn: () => void) => { const b = document.createElement('button'); b.textContent = t;
-      b.style.cssText = `height:72px;font-family:GMOswaldBold;font-size:36px;color:${px(c)};background:rgb(31,31,38);border:3px solid ${px(c)};border-radius:2px;transform:skewX(4.6deg);cursor:pointer`;
-      b.onmouseenter = () => { b.style.color = '#fff'; b.style.background = 'rgb(56,56,66)'; b.style.borderWidth = '4px'; }; b.onmouseleave = () => { b.style.color = px(c); b.style.background = 'rgb(31,31,38)'; b.style.borderWidth = '3px'; };
-      b.onclick = (e) => { e.stopPropagation(); fn(); }; list.appendChild(b); return b; };
-    btn('RESUME', CYAN, () => this.resume()).focus();
-    btn('LEVEL: DOCKYARD', CYAN, () => { this.resume(); void this.reload(); });
-    btn('LEVEL: HYPERDRIVE', PINK, () => { this.resume(); this.onHyperdrive(); });
-    btn('QUIT TO MENU', TOXIC, () => { this.resume(); this.onQuit(); });
-    const s = Math.min(innerWidth / 1920, innerHeight / 1080); o.style.width = innerWidth / s + 'px'; o.style.height = innerHeight / s + 'px'; o.style.transform = `scale(${s})`;
+    if (this.paused) return;
+    this.paused = true; GameFlow.paused = true; InputConfig.gameplayEnabled = false; void this.audio.ctx?.suspend();
+    const layer = new Layer(this.container, 300, 'PauseMenu'); this.pauseLayer = layer;
+    const o = full(layer.root, 'PauseOverlay'); o.classList.add('stop'); this.pauseEl = o as HTMLDivElement; Focus.push(o);
+    panel(o, 'Dim', [0, 0, 0, 0.8], [0, 0], [1, 1]);
+    panel(o, 'Bolt', PINK, [0.3, 0.72], [0.7, 0.727]);
+    const t = label(rect(o, 'Title', [0, 0.74], [1, 0.86]), 'PAUSED', 84, PINK); setFont(t, 'GMCinzel');
+    const col = rect(o, 'Buttons', [0.5, 0.08], [0.5, 0.7], [-260, 0], [260, 0]);
+    const v = vbox(col, 'List', 22);
+    const resume = button(v, 'RESUME', CYAN, () => this.resume(), 72, 36);
+    button(v, 'CONTROLS', PINK, () => { const ov = ControlsRemapOverlay.open(o); ov.closed = () => resume.isConnected && resume.focus(); }, 72, 36);
+    button(v, 'LEVEL: DOCKYARD', CYAN, () => { this.resume(); void this.reload(); }, 72, 36);
+    button(v, 'LEVEL: HYPERDRIVE', PINK, () => { this.resume(); this.onHyperdrive(); }, 72, 36);
+    button(v, 'QUIT TO MENU', TOXIC, () => { this.resume(); this.onQuit(); }, 72, 36);
+    resume.focus();
   }
-  resume() { this.paused = false; GameFlow.paused = false; InputConfig.gameplayEnabled = true; void this.audio.ctx?.resume(); this.pauseEl?.remove(); this.pauseEl = null; }
+  resume() { this.paused = false; GameFlow.paused = false; InputConfig.gameplayEnabled = true; void this.audio.ctx?.resume(); if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose(); this.pauseLayer = null; this.pauseEl = null; }
+  flushInput() { InputConfig.flush(); }
 
   resize(w: number, h: number, pr: number) {
     if (!this.ready && !this.look) return;
@@ -233,7 +233,7 @@ export class GdGame {
     this.look.setSize(w, h, pr); this.hud?.layout(w, h);
   }
   dispose() {
-    this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); this.pauseEl?.remove();
+    this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose();
     SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0; this.look?.dispose();
   }
 
