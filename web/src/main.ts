@@ -213,6 +213,7 @@ async function boot() {
   (window as any).__gm.renderInfo = () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures });
   (window as any).__gm.setQuality = (q: 'HIGH' | 'LOW') => { quality = q; applyQuality(); };
   (window as any).__gm.startDock = () => startDock();
+  (window as any).__gm.startLegacy = () => startPlaying('new'); // web Game (Hyperdrive engine) for the legacy skate/v002 tests
   if (new URLSearchParams(location.search).get('gd') === '1') void startDock();
 }
 

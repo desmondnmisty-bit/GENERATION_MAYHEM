@@ -17,7 +17,7 @@ await page.goto(URL, { waitUntil: 'load', timeout: 180000 });
 await page.waitForFunction(() => window.__gm && window.__gm.ready, { timeout: 180000 });
 await page.evaluate(() => document.getElementById('cold-open')?.click());
 await new Promise((r) => setTimeout(r, 500));
-await page.click('#btn-play');
+await page.evaluate(() => { document.getElementById('cold-open')?.click(); window.__gm.startLegacy(); });
 await page.waitForFunction(() => window.__gm.state === 'playing', { timeout: 60000 });
 await page.waitForFunction(() => window.__gm.rigs().length >= 4, { timeout: 120000 }).catch(() => {});
 let pass = 0, fail = 0; const out = [];

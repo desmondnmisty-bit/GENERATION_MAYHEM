@@ -14,7 +14,7 @@ await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
 await page.waitForFunction(() => window.__gm && window.__gm.ready, { timeout: 120000 });
 await page.evaluate(() => document.getElementById('cold-open')?.click());
 await new Promise((r) => setTimeout(r, 500));
-await page.click('#btn-play');
+await page.evaluate(() => { document.getElementById('cold-open')?.click(); window.__gm.startLegacy(); });
 await page.waitForFunction(() => window.__gm.state === 'playing', { timeout: 60000 });
 // open flat stage: no enemies, no colliders, huge intro timer
 await page.evaluate(() => {
