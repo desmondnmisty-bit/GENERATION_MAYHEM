@@ -14,6 +14,8 @@ import { AudioManager } from './audio';
 import { GodotLook } from './look';
 import { Layer, Focus, setFont, full, panel, rect, label, button, vbox, PINK, CYAN, TOXIC } from './ui';
 import { ControlsRemapOverlay } from './remap';
+import { saveBonus, Stat } from './upgrade';
+import { GMSave } from './ui';
 import { FighterAnimator } from './anim';
 import { hangWarRig, hangBrute, makeRoot, CharacterSpecials, type RigHandle } from './rig';
 import { Particles } from '../fx';
@@ -77,6 +79,7 @@ export class GdGame {
     this.director = new MatchDirector(v, this.allies[0], this.allies[1], this.allies[2]);
     this.finisher = new SlingshotFinisher(this.director, v, this.allies[0], this.stub); this.director.finisher = this.finisher;
     this.director.onRetry = () => { void this.reload(); };
+    this.registerFight();
     this.director.spawnMed = (at) => { this.meds.push(new MedPickup(this.scene, this.nav.closestPoint(at), this.medMat)); };
     this.director.spawnBrutes = () => this.spawnBrutes();
     const fr = w.node('Systems/SharedFallRecovery')?.v ?? {};
@@ -125,7 +128,27 @@ export class GdGame {
     });
   }
 
+  // ---------------------------------------------------------------- GameFlow.register_fight / _on_match_over
+  scrapPerWin = 250; scrapPerLoss = 100; delayAfterRound = 5; private fightToken = 0; private overTimer = 0;
+  onUpgrade: () => void = () => {};
+  private registerFight() {
+    const token = ++this.fightToken;
+    const mul = 1 + saveBonus('Vixen', Stat.DAMAGE); this.vixen.combat.damageMultiplier = mul; // apply_save_bonuses
+    SignalBus.emit('match_started', GMSave.round());
+    let fired = false;
+    this.director.onOver.push((won) => {
+      if (fired || token !== this.fightToken) return; fired = true; (window as any).__gmOverAt = performance.now();
+      GMSave.setScrap(GMSave.scrap() + (won ? this.scrapPerWin : this.scrapPerLoss));
+      SignalBus.emit('round_ended', GMSave.round(), won);
+      if (won) GMSave.setRound(GMSave.round() + 1);
+      // create_timer(delay_after_round, process_always, ..., ignore_time_scale): real seconds, runs while paused
+      clearTimeout(this.overTimer);
+      this.overTimer = window.setTimeout(() => { if (token !== this.fightToken || !this.ready) return; if (won) this.onHyperdrive(); else this.onUpgrade(); }, this.delayAfterRound * 1000);
+    });
+  }
+
   async reload() {
+    this.fightToken++; clearTimeout(this.overTimer);
     this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); this.rig?.dispose?.();
     for (const vis of this.visuals) vis.root.removeFromParent();
     for (const m of this.meds) m.free(); this.meds = []; this.brutes = []; this.fx?.clear(); this.particles?.points.removeFromParent();
@@ -233,6 +256,7 @@ export class GdGame {
     this.look.setSize(w, h, pr); this.hud?.layout(w, h);
   }
   dispose() {
+    this.fightToken++; clearTimeout(this.overTimer);
     this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose();
     SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0; this.look?.dispose();
   }

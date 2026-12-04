@@ -39,7 +39,7 @@ export class MatchHUD {
     const l = document.createElement('div'); l.className = 'lbl'; l.textContent = text;
     setFont(l, bold ? 'GMOswaldBold' : 'GMOswaldMedium'); l.style.fontSize = size + 'px'; l.style.color = css(c[0], c[1], c[2], c[3] ?? 1);
     l.style.justifyContent = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'; l.style.textAlign = align;
-    const o = Math.max(2, Math.floor(size / 12)); (l.style as any).webkitTextStroke = `${o * 2}px rgba(0,0,0,0.85)`;
+    const o = Math.max(2, Math.floor(size / 12)); (l.style as any).webkitTextStroke = `${o / 2}px rgba(0,0,0,0.85)`;
     parent.appendChild(l); return l;
   }
   private bar(parent: HTMLElement, c: number[]) {

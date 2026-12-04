@@ -11,7 +11,7 @@ export function loadFonts() {
   .gdhud{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;overflow:hidden;z-index:50;font-family:GMOswaldBold}
   .gdhud .b{position:absolute;box-sizing:border-box}
   .gdhud .lbl{position:absolute;inset:0;display:flex;align-items:center;white-space:pre-wrap;word-break:normal;paint-order:stroke fill;line-height:1.2}
-  .gdhud .rich{position:absolute;inset:0;font-family:GMOswaldMedium;color:#fff;paint-order:stroke fill;-webkit-text-stroke:8px rgba(0,0,0,.85);white-space:pre-wrap;line-height:1.25}
+  .gdhud .rich{position:absolute;inset:0;font-family:GMOswaldMedium;color:#fff;paint-order:stroke fill;-webkit-text-stroke:2px rgba(0,0,0,.85);white-space:pre-wrap;line-height:1.25}
   .gdhud .rich b{font-family:GMOswaldBold;font-weight:normal}`;
   document.head.appendChild(st);
 }
@@ -50,6 +50,7 @@ function style() {
   .gdbtn:hover>i.n{display:none}.gdbtn:hover>i.h{display:block}
   .gdbtn.down>i.n,.gdbtn.down>i.h{display:none}.gdbtn.down>i.p{display:block}
   .gdbtn:focus>i.f{display:block}
+  .gdbtn:disabled{cursor:default;color:rgba(223,223,223,0.5)!important}.gdbtn:disabled>i{display:none!important}.gdbtn:disabled>i.d{display:block!important}
   .gdbtn>span{position:relative}
   .gdbtn:hover,.gdbtn:focus{color:#fff!important}.gdbtn.down{color:${css(BLACK, 1)}!important}`;
   document.head.appendChild(st);
@@ -90,7 +91,7 @@ export function label(parent: HTMLElement, text: string, size: number, c: RGBA, 
   const l = document.createElement('div'); l.className = 'lbl'; l.dataset.n = 'Txt'; l.textContent = text;
   setFont(l, bold ? 'GMOswaldBold' : 'GMOswaldMedium'); l.style.fontSize = size + 'px'; l.style.color = css(c);
   l.style.justifyContent = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'; l.style.textAlign = align;
-  const o = Math.max(2, Math.floor(size / 12)); (l.style as any).webkitTextStroke = `${o * 2}px rgba(0,0,0,0.85)`;
+  const o = Math.max(2, Math.floor(size / 12)); (l.style as any).webkitTextStroke = `${o / 2}px rgba(0,0,0,0.85)`; // measured: Godot outline_size N paints ~N/4 px outside the glyph
   parent.appendChild(l); return l;
 }
 const SKEW = `skewX(${(Math.atan(0.08) * 180) / Math.PI}deg)`;
@@ -103,13 +104,13 @@ function plateBox(i: HTMLElement, kit: string, tint: RGBA) {
 export function button(parent: HTMLElement, text: string, neon: RGBA, onClick: () => void, height = 92, fontSize = 44) {
   const b = document.createElement('button'); b.className = 'gdbtn'; b.dataset.n = 'Btn_' + text.replace(/ /g, '_');
   b.style.minWidth = '520px'; b.style.height = height + 'px'; b.style.fontSize = fontSize + 'px'; b.style.color = css(neon);
-  const n = document.createElement('i'), h = document.createElement('i'), p = document.createElement('i'), f = document.createElement('i');
-  n.className = 'n'; h.className = 'h'; p.className = 'p'; f.className = 'f';
+  const n = document.createElement('i'), h = document.createElement('i'), p = document.createElement('i'), f = document.createElement('i'), dd = document.createElement('i');
+  n.className = 'n'; h.className = 'h'; p.className = 'p'; f.className = 'f'; dd.className = 'd';
   if (height >= 84) { plateBox(n, 'GMUI_Button_Plate', lerpC(neon, WHITE, 0.25)); plateBox(h, 'GMUI_Button_Glow', neon); }
   else { flatBox(n, STEEL, neon, 3); flatBox(h, lightened(STEEL, 0.15), neon, 4); }
-  flatBox(f, [neon[0], neon[1], neon[2], 0], WHITE, 4); flatBox(p, neon, neon, 4);
+  flatBox(f, [neon[0], neon[1], neon[2], 0], WHITE, 4); flatBox(p, neon, neon, 4); flatBox(dd, [0.2, 0.2, 0.2, 0.5], [0.4, 0.4, 0.4], 2);
   const s = document.createElement('span'); s.textContent = text;
-  b.append(n, h, p, f, s);
+  b.append(n, h, p, f, dd, s);
   b.addEventListener('mousedown', (e) => { if (e.button === 0) { b.classList.add('down'); b.focus(); } });
   const up = () => b.classList.remove('down'); b.addEventListener('mouseup', up); b.addEventListener('mouseleave', up);
   b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });

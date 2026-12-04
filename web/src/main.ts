@@ -10,6 +10,7 @@ import { Game, type GameState } from './game';
 import { Input } from './input';
 import type { GdGame } from './gd/game';
 import { StartMenu, ColdOpen, Layer, full, label, WHITE } from './gd/ui';
+import { WeaponUpgradeScreen } from './gd/upgrade';
 import { ControlsRemapOverlay } from './gd/remap';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -85,16 +86,17 @@ async function startDock() {
   const ov = loadingEl = document.createElement('div'); ov.id = 'gd-loading'; ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font:700 28px sans-serif;letter-spacing:2px'; ov.textContent = `LOADING DOCKYARD… ${Math.round(dockFrac * 100)}%`; document.body.appendChild(ov);
   const g = await preloadDock(); dockPromise = null;
   if (!g) { gdLoading = false; return; }
-  g.onQuit = () => leaveDock('title'); g.onHyperdrive = () => leaveDock('hyperdrive');
+  g.onQuit = () => leaveDock('title'); g.onHyperdrive = () => leaveDock('hyperdrive'); g.onUpgrade = () => leaveDock('upgrade');
   g.audio.setMuted(sfx.muted); g.flushInput();
   gd = g; (window as any).__gmd = g.debugApi(); (window as any).__gmd.ready = true;
   canvas.focus();
   ov.remove(); loadingEl = null; dockFrac = 0; gdLoading = false; clock.getDelta();
 }
-function leaveDock(to: 'title' | 'hyperdrive') {
+function leaveDock(to: 'title' | 'hyperdrive' | 'upgrade') {
   if (!gd) return; gd.dispose(); gd = null; (window as any).__gmd = null;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
   if (to === 'title') { openStartMenu(); return; }
+  if (to === 'upgrade') { renderer.setRenderTarget(null); renderer.clear(); const u = new WeaponUpgradeScreen(document.body, () => { (window as any).__gmUpgrade = null; void startDock(); }); (window as any).__gmUpgrade = u; (window as any).__gmUpgradeAt = performance.now(); return; }
   void legacyReady.then(() => { if (!game) return; game.resetRun(); game.startLevel2(); game.setState('playing'); input.requestLock(); canvas.focus(); });
 }
 let startMenu: StartMenu | null = null;
