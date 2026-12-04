@@ -27,6 +27,7 @@ export class GdGame {
   chaos!: MomsChaosMeter; stub!: ShatterSlingshot; trickGain!: TrickChaosGain; finisher!: SlingshotFinisher; director!: MatchDirector; recovery!: SharedFallRecovery; hud!: MatchHUD;
   meds: MedPickup[] = []; medMat = new THREE.MeshStandardMaterial({ color: gcol(0.1, 1, 0.3), roughness: 0.4, metalness: 0, emissive: gcol(0.1, 1, 0.3), emissiveIntensity: 1.5 });
   paused = false; private acc = 0; private pauseEl: HTMLDivElement | null = null; ready = false; frames = 0; physTicks = 0;
+  camOverride: ((cam: THREE.PerspectiveCamera) => void) | null = null;
   onQuit: () => void = () => {}; onHyperdrive: () => void = () => {};
   private ctx: any;
   constructor(public renderer: THREE.WebGLRenderer, public container: HTMLElement, public opts: { ssao: boolean } = { ssao: true }) {}
@@ -197,6 +198,7 @@ export class GdGame {
       if (s.x || s.y) { const c = this.rig.cam; c.position.add(new THREE.Vector3(s.x, s.y, 0).applyQuaternion(c.quaternion)); c.updateMatrixWorld(); }
       this.audio.process(dt);
     }
+    if (this.camOverride) { this.camOverride(this.rig.cam); this.rig.cam.updateMatrixWorld(); }
     this.hud.process(realDt, this.rig.cam, innerWidth, innerHeight);
     this.look.follow(v.pos);
     if (render) this.look.render(realDt);
@@ -253,6 +255,7 @@ export class GdGame {
       render: () => g.look.render(0),
       tune: (o: { env?: number; sun?: number; ao?: boolean; exposure?: number; hud?: boolean }) => { if (o.env !== undefined) g.scene.environmentIntensity = o.env; if (o.sun !== undefined && g.look.sun) g.look.sun.intensity = o.sun; if (o.ao !== undefined && g.look.gtao) g.look.gtao.enabled = o.ao; if (o.exposure !== undefined) g.world.data.env.tonemap_exposure = o.exposure; if (o.hud !== undefined) g.hud.root.style.display = o.hud ? '' : 'none'; return { env: g.scene.environmentIntensity, sun: g.look.sun?.intensity }; },
       reload: () => g.reload(),
+      sideCam: (dist = 3.2, h = 1.0, fwd = 0) => { g.camOverride = dist ? (c) => { const v = g.vixen, f = v.forward(), r = new THREE.Vector3(-f.z, 0, f.x); const tgt = v.pos.clone().add(new THREE.Vector3(0, h, 0)).addScaledVector(f, fwd); c.position.copy(tgt).addScaledVector(r, dist); c.lookAt(tgt); } : null; },
       pause: () => g.pause(), resume: () => g.resume(),
       game: g,
     };

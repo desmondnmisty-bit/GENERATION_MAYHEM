@@ -307,5 +307,6 @@ export function glideClip(src: THREE.AnimationClip, idle: THREE.AnimationClip): 
 }
 export function glideClips(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
   const idle = clips.find((c) => c.name === 'Idle_Skate'); if (!idle) return clips;
+  if ((globalThis as any).__gmNoGlide) return clips; // test hook: before/after stills of the stepping fix
   return clips.map((c) => glideClip(c, idle));
 }
