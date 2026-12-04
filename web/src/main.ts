@@ -8,6 +8,7 @@ import { loadAll, lockupUrl } from './assets';
 import { sfx } from './audio';
 import { Game, type GameState } from './game';
 import { Input } from './input';
+import type { GdGame } from './gd/game';
 
 const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('c') as HTMLCanvasElement;
@@ -40,6 +41,7 @@ function resize() {
   if (composer) { composer.setPixelRatio(pr); composer.setSize(w, h); }
   if (bloom) bloom.resolution.set(w / 2, h / 2);
   game?.particles.setScale(h);
+  gd?.resize(w, h, pr);
 }
 function setupComposer() {
   composer = new EffectComposer(renderer);
@@ -60,6 +62,31 @@ function applyQuality(soft = false) {
 }
 
 let game: Game | null = null;
+// ---- Godot Dockyard port (src/gd): PLAY -> GdGame; Hyperdrive stays on the web Game ----
+let gd: GdGame | null = null; let gdLoading = false;
+async function startDock() {
+  if (gd || gdLoading || !game) return;
+  gdLoading = true; sfx.init(); sfx.ui();
+  game.resetRun(); game.setState('title'); show(null); $('hud').classList.add('hidden'); input.exitLock();
+  const ov = document.createElement('div'); ov.id = 'gd-loading'; ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font:700 28px sans-serif;letter-spacing:2px'; ov.textContent = 'LOADING DOCKYARD… 0%'; document.body.appendChild(ov);
+  try {
+    const { GdGame } = await import('./gd/game');
+    const g = new GdGame(renderer, document.body, { ssao: quality === 'HIGH' });
+    await g.load((f) => { ov.textContent = `LOADING DOCKYARD… ${Math.round(f * 100)}%`; });
+    g.onQuit = () => leaveDock('title'); g.onHyperdrive = () => leaveDock('hyperdrive');
+    g.audio.setMuted(sfx.muted);
+    gd = g; (window as any).__gmd = g.debugApi(); (window as any).__gmd.ready = true;
+    canvas.focus();
+  } catch (e) { console.error(e); ov.textContent = 'Failed to load Dockyard: ' + e; gdLoading = false; return; }
+  ov.remove(); gdLoading = false; clock.getDelta();
+}
+function leaveDock(to: 'title' | 'hyperdrive') {
+  if (!gd) return; gd.dispose(); gd = null; (window as any).__gmd = null;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+  if (!game) return;
+  if (to === 'title') { game.setState('title'); return; }
+  game.resetRun(); game.startLevel2(); game.setState('playing'); input.requestLock(); canvas.focus();
+}
 const screens = ['screen-title', 'screen-howto', 'screen-credits', 'screen-pause', 'screen-win', 'screen-lose'];
 let creditsBackTo = 'screen-title';
 function show(id: string | null) {
@@ -134,10 +161,10 @@ function startPlaying(kind: 'new' | 'retry' | 'resume') {
 function toggleMute() { sfx.setMuted(!sfx.muted); $('btn-mute').textContent = sfx.muted ? '🔇 MUTED [M]' : '🔊 SOUND [M]'; }
 $('btn-mute').addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); });
 $('btn-pause').addEventListener('click', (e) => { e.stopPropagation(); pause(); });
-function pause() { if (game && game.state === 'playing') game.setState('paused'); }
+function pause() { if (gd) { if (!gd.paused && !gd.director.isOver()) gd.pause(); return; } if (game && game.state === 'playing') game.setState('paused'); }
 
 // ---- button wiring (bound exactly once) ----
-$('btn-play').addEventListener('click', () => startPlaying('new'));
+$('btn-play').addEventListener('click', () => { void startDock(); });
 $('btn-howto').addEventListener('click', () => { sfx.init(); sfx.ui(); show('screen-howto'); });
 $('btn-howto-back').addEventListener('click', () => { sfx.ui(); show('screen-title'); });
 $('btn-credits').addEventListener('click', () => { sfx.init(); sfx.ui(); creditsBackTo = 'screen-title'; show('screen-credits'); });
@@ -152,11 +179,12 @@ for (const id of ['btn-menu-p', 'btn-menu-w', 'btn-menu-l']) $(id).addEventListe
 $('btn-quality').addEventListener('click', () => { quality = quality === 'HIGH' ? 'LOW' : 'HIGH'; applyQuality(); });
 window.addEventListener('keydown', (e) => {
   if (!game) return;
-  if (e.code === 'KeyM') { toggleMute(); return; }
+  if (e.code === 'KeyM') { toggleMute(); gd?.audio.setMuted(sfx.muted); return; }
+  if (gd || gdLoading) return; // the Dockyard port reads its own InputConfig (Esc / Start = PauseMenu)
   if ((e.code === 'Escape' || e.code === 'KeyP') && game.state === 'playing') pause();
   else if ((e.code === 'KeyP' || e.code === 'Escape') && game.state === 'paused' && $('screen-pause').classList.contains('hidden') === false) startPlaying('resume');
 });
-canvas.addEventListener('mousedown', () => { if (game?.state === 'playing' && !input.locked) input.requestLock(); });
+canvas.addEventListener('mousedown', () => { if (!gd && game?.state === 'playing' && !input.locked) input.requestLock(); });
 let lockedOnce = false;
 input.onLockChange = (locked) => { if (locked) lockedOnce = true; else if (lockedOnce && game?.state === 'playing') pause(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -184,6 +212,8 @@ async function boot() {
   (window as any).__gm.quality = () => quality;
   (window as any).__gm.renderInfo = () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures });
   (window as any).__gm.setQuality = (q: 'HIGH' | 'LOW') => { quality = q; applyQuality(); };
+  (window as any).__gm.startDock = () => startDock();
+  if (new URLSearchParams(location.search).get('gd') === '1') void startDock();
 }
 
 // ---- main loop with automatic quality fallback ----
@@ -193,6 +223,8 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.1);
   if (!game) return;
+  if (gd) { if (!(window as any).__gmHold) gd.frame(dt); renderer.info.reset(); return; }
+  if (gdLoading) return;
   input.pollGamepad(); // Godot joypad bindings (standard mapping)
   if (bloom) bloom.strength = game.level === 2 ? GODOT_GLOW.hyperdrive : GODOT_GLOW.dock;
   if (!(window as any).__gmHold) game.update(dt); // __gmHold: headless tests step the sim themselves via __gm.sim()

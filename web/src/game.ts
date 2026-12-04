@@ -14,7 +14,7 @@ import { Beam, DamageNumbers, Particles, Transients } from './fx';
 import { Input } from './input';
 import { SkateState, SKATER_STATS, deadzone, smoothDamp, smoothDampAngle, type SkateEvents } from './skate';
 import { DriftVfx } from './driftvfx';
-import { HERO_HEIGHT, V002_WARRIG_URLS, SKATE_POSES, SkatePosePicker, SkaterWheelDriver, dressSkaterRig } from './skaterrig';
+import { HERO_HEIGHT, V002_WARRIG_URLS, SKATE_POSES, SkatePosePicker, SkaterWheelDriver, dressSkaterRig, glideClips } from './skaterrig';
 import { GATE_Z, World, X_EDGE, X_MIN, ZONES } from './world';
 
 const C = (h: number) => new THREE.Color(h);
@@ -440,8 +440,9 @@ export class Game {
       }
       if (g.animations.length) {
         const mixer = new THREE.AnimationMixer(m); const actions: Record<string, THREE.AnimationAction> = {};
-        for (const clip of g.animations) actions[clip.name] = mixer.clipAction(inPlaceClip(clip));
+        for (const clip of glideClips(g.animations)) actions[clip.name] = mixer.clipAction(inPlaceClip(clip));
         const r: PreparedRig = { key, mixer, actions, state: '', speedOf: () => actor ? actor.speed : 0, blend: SKATE_POSES.blend };
+        (r as any).model = m; (r as any).origClips = g.animations;
         if (actor === this.vixen) r.pose = () => this.vixenPose.pick(this.sk.steerInput, this.sk.isDrifting, actor.speed, (n) => !!actions[n]);
         tickPreparedRig(r, 0); this.preparedRigs.push(r);
       }
@@ -2527,6 +2528,30 @@ export class Game {
       actorOf: (key: string) => { const a = key === 'vixen' ? g.vixen : key === 'kailee' ? g.kailee : g.allies.find((x) => x.key === key)?.a; return a ? { x: a.pos.x, z: a.pos.z, y: a.y, heading: a.heading } : null; },
       placeActor: (key: string, x: number, z: number, hdg: number) => { const a = key === 'vixen' ? g.vixen : key === 'kailee' ? g.kailee : g.allies.find((x) => x.key === key)?.a; if (!a) return false; a.pos.set(x, 0, z); a.vel.set(0, 0, 0); a.y = 0; a.heading = hdg; a.syncVisual(0, 0); return true; },
       /** SkaterCalibration.frame(preset) in the web frame (Godot fwd = -basis.z -> web (sin h, 0, cos h); right = (-cos h, 0, sin h)) */
+      /** SkaterGlide probe: per clip, wheel-bone ranges in the rig frame (y = height, z = fore/aft) for the filtered and the shipped clip, plus the head offset between them. */
+      gait: (key: string) => {
+        const r = g.preparedRigs.find((x) => x.key === key) as any; if (!r) return null;
+        const m: THREE.Object3D = r.model; const out: Record<string, any> = {};
+        const bones: Record<string, THREE.Object3D | undefined> = { L: m.getObjectByName('LeftWheel'), R: m.getObjectByName('RightWheel'), H: m.getObjectByName('Head') };
+        const inv = new THREE.Matrix4(); const p = new THREE.Vector3();
+        const sample = (clip: THREE.AnimationClip) => {
+          const mx = new THREE.AnimationMixer(m); const a = mx.clipAction(inPlaceClip(clip)); a.play();
+          const res = { Ly: [1e9, -1e9], Lz: [1e9, -1e9], Ry: [1e9, -1e9], Rz: [1e9, -1e9], head: [] as number[][] };
+          for (let i = 0; i <= 40; i++) {
+            mx.setTime(clip.duration * i / 40); m.updateMatrixWorld(true); inv.copy(m.matrixWorld).invert();
+            for (const k of ['L', 'R'] as const) { p.setFromMatrixPosition(bones[k]!.matrixWorld).applyMatrix4(inv); const y = (res as any)[k + 'y'], z = (res as any)[k + 'z']; y[0] = Math.min(y[0], p.y); y[1] = Math.max(y[1], p.y); z[0] = Math.min(z[0], p.z); z[1] = Math.max(z[1], p.z); }
+            p.setFromMatrixPosition(bones.H!.matrixWorld).applyMatrix4(inv); res.head.push([p.x, p.y, p.z]);
+          }
+          a.stop(); mx.uncacheRoot(m); return res;
+        };
+        for (const name of ['Idle_Skate', 'Locomotion_Fwd', 'Lean_L', 'Lean_R', 'Drift_L', 'Drift_R']) {
+          const orig = (r.origClips as THREE.AnimationClip[]).find((c) => c.name === name); const glide = r.actions[name]?.getClip(); if (!orig || !glide) continue;
+          const o = sample(orig), gl = sample(glide);
+          let headDiff = 0; for (let i = 0; i < o.head.length; i++) headDiff = Math.max(headDiff, Math.hypot(o.head[i][0] - gl.head[i][0], o.head[i][1] - gl.head[i][1], o.head[i][2] - gl.head[i][2]));
+          out[name] = { orig: { Ly: o.Ly, Lz: o.Lz, Ry: o.Ry, Rz: o.Rz }, glide: { Ly: gl.Ly, Lz: gl.Lz, Ry: gl.Ry, Rz: gl.Rz }, headDiff, filtered: glide.tracks.filter((t: THREE.KeyframeTrack) => t.name.startsWith('LeftWheel.')).every((t: THREE.KeyframeTrack) => t.times.length === 1) };
+        }
+        r.mixer.update(0); return out;
+      },
       frameRig: (key: string, preset: string, clip?: string) => {
         const a = key === 'vixen' ? g.vixen : key === 'kailee' ? g.kailee : g.allies.find((x) => x.key === key)?.a; if (!a) return false;
         const r = g.preparedRigs.find((x) => x.key === key);

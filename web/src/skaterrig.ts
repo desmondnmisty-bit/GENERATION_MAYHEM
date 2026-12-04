@@ -262,3 +262,50 @@ export class SkatePosePicker {
     return '';
   }
 }
+
+// ---- SkaterGlide (Godot scripts/art/skater_glide.gd): Misty 1204 "it looks like she's stepping".
+// Locomotion_Fwd lifts each wheel 5-7 cm and swings it +-10 cm per stride; Lean_*/Drift_* hold the inside wheel 13-14 cm up.
+// Pelvis, legs, feet and wheels hold the Idle_Skate t=0 stance (held glide, both wheels planted); the clip's Hips motion is
+// moved onto Spine so the upper body keeps the pump / bank / drift. Same bones and 30 fps bake as Godot.
+export const GLIDE_CLIPS = ['Locomotion_Fwd', 'Lean_L', 'Lean_R', 'Drift_L', 'Drift_R'];
+const GLIDE_LOWER = ['UpperLeg', 'LowerLeg', 'Foot', 'Socket_Skate', 'Wheel'];
+export const glideIsLower = (bone: string) => bone === 'Hips' || GLIDE_LOWER.some((k) => bone.includes(k));
+function sampleTrack(t: THREE.KeyframeTrack | undefined, time: number): number[] | null {
+  if (!t) return null;
+  const it = t.createInterpolant(); return Array.from(it.evaluate(time) as ArrayLike<number>);
+}
+export function glideClip(src: THREE.AnimationClip, idle: THREE.AnimationClip): THREE.AnimationClip {
+  if (!GLIDE_CLIPS.includes(src.name) || (src as any).userData?.gmGlide) return src;
+  const find = (c: THREE.AnimationClip, bone: string, prop: string) => c.tracks.find((t) => t.name === `${bone}.${prop}`);
+  const hr = find(src, 'Hips', 'quaternion'), hp = find(src, 'Hips', 'position'), sr = find(src, 'Spine', 'quaternion'), sp = find(src, 'Spine', 'position');
+  const ir = find(idle, 'Hips', 'quaternion'), ip = find(idle, 'Hips', 'position');
+  if (!hr || !hp || !sr || !sp || !ir || !ip) return src;
+  const tracks: THREE.KeyframeTrack[] = [];
+  for (const t of src.tracks) {
+    const bone = t.name.slice(0, t.name.lastIndexOf('.'));
+    if (glideIsLower(bone) || t === sr || t === sp) continue;
+    tracks.push(t.clone());
+  }
+  for (const t of idle.tracks) {
+    const bone = t.name.slice(0, t.name.lastIndexOf('.'));
+    if (!glideIsLower(bone)) continue;
+    const v = sampleTrack(t, 0)!;
+    tracks.push(t instanceof THREE.QuaternionKeyframeTrack ? new THREE.QuaternionKeyframeTrack(t.name, [0], v) : new THREE.VectorKeyframeTrack(t.name, [0], v));
+  }
+  const qi = new THREE.Quaternion().fromArray(sampleTrack(ir, 0)!), pi = new THREE.Vector3().fromArray(sampleTrack(ip, 0)!), qii = qi.clone().invert();
+  const frames = Math.max(1, Math.ceil(src.duration * 30)); const times: number[] = [], qv: number[] = [], pv: number[] = [];
+  const qh = new THREE.Quaternion(), qs = new THREE.Quaternion(), ph = new THREE.Vector3(), ps = new THREE.Vector3();
+  for (let f = 0; f <= frames; f++) {
+    const t = Math.min(src.duration, f / 30); times.push(t);
+    qh.fromArray(sampleTrack(hr, t)!); ph.fromArray(sampleTrack(hp, t)!); qs.fromArray(sampleTrack(sr, t)!); ps.fromArray(sampleTrack(sp, t)!);
+    const q = qii.clone().multiply(qh).multiply(qs).normalize(); qv.push(q.x, q.y, q.z, q.w);
+    const p = ps.clone().applyQuaternion(qh).add(ph).sub(pi).applyQuaternion(qii); pv.push(p.x, p.y, p.z);
+  }
+  tracks.push(new THREE.QuaternionKeyframeTrack(sr.name, times, qv), new THREE.VectorKeyframeTrack(sp.name, times, pv));
+  const out = new THREE.AnimationClip(src.name, src.duration, tracks); (out as any).userData = { gmGlide: true };
+  return out;
+}
+export function glideClips(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
+  const idle = clips.find((c) => c.name === 'Idle_Skate'); if (!idle) return clips;
+  return clips.map((c) => glideClip(c, idle));
+}

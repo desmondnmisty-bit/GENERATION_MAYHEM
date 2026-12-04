@@ -1,0 +1,258 @@
+// The Godot Dockyard (scenes/world/dockyard.tscn) on three.js: world + nav + Match_Fighters + Systems + MainCamera + HUD + pause menu.
+// Frame loop follows Godot's main loop: N fixed physics ticks of (1/60 * Engine.time_scale), then one process frame
+// (GameFlow.now += scaled delta, timers, scene _process in tree order). GameFlow.reload_fight() -> reload().
+import * as THREE from 'three';
+import { GameFlow, InputConfig, SignalBus, Timers, Tasks, Registry, Team, gcol, type Fighter } from './core';
+import { GdWorld } from './world';
+import { NavMesh } from './nav';
+import { SkatePawn, SkaterTraversal, VixenCombat } from './pawn';
+import { TraversalCameraRig } from './camera';
+import { IronRoseBrute, AllyAI, AllyRole } from './ai';
+import { Fx, MomsChaosMeter, ShatterSlingshot, TrickChaosGain, SlingshotFinisher, MedPickup, SharedFallRecovery, MatchDirector, MatchState, wireChaosHooks } from './match';
+import { MatchHUD } from './hud';
+import { AudioManager } from './audio';
+import { GodotLook } from './look';
+import { FighterAnimator } from './anim';
+import { hangWarRig, hangBrute, makeRoot, CharacterSpecials, type RigHandle } from './rig';
+import { Particles } from '../fx';
+import { DriftVfx } from '../driftvfx';
+
+const PHYS_HZ = 60, MAX_STEPS = 8;
+interface Visual { f: Fighter; root: THREE.Group; lean: THREE.Group; rig: RigHandle | null; anim: FighterAnimator | null; specials: CharacterSpecials | null }
+
+export class GdGame {
+  scene = new THREE.Scene(); world!: GdWorld; nav!: NavMesh; look!: GodotLook; rig!: TraversalCameraRig; fx!: Fx; particles!: Particles; drift!: DriftVfx;
+  audio = new AudioManager();
+  vixen!: SkatePawn; allies: AllyAI[] = []; brutes: IronRoseBrute[] = []; visuals: Visual[] = [];
+  chaos!: MomsChaosMeter; stub!: ShatterSlingshot; trickGain!: TrickChaosGain; finisher!: SlingshotFinisher; director!: MatchDirector; recovery!: SharedFallRecovery; hud!: MatchHUD;
+  meds: MedPickup[] = []; medMat = new THREE.MeshStandardMaterial({ color: gcol(0.1, 1, 0.3), roughness: 0.4, metalness: 0, emissive: gcol(0.1, 1, 0.3), emissiveIntensity: 1.5 });
+  paused = false; private acc = 0; private pauseEl: HTMLDivElement | null = null; ready = false; frames = 0; physTicks = 0;
+  onQuit: () => void = () => {}; onHyperdrive: () => void = () => {};
+  private ctx: any;
+  constructor(public renderer: THREE.WebGLRenderer, public container: HTMLElement, public opts: { ssao: boolean } = { ssao: true }) {}
+
+  async load(onProgress?: (f: number) => void) {
+    InputConfig.attach(this.renderer.domElement);
+    this.world = await new GdWorld().load('dockyard/', (f) => onProgress?.(f * 0.8));
+    this.scene.add(this.world.scene);
+    const d = this.world.data;
+    const linkVars = new Map<string, Record<string, any>>(); for (const n of d.nodes) if (n.s === 'traversal_nav_link') linkVars.set(n.p.split('/').pop()!, n.v ?? {});
+    this.nav = new NavMesh(d.nav as any, linkVars);
+    this.rig = new TraversalCameraRig(null as any, this.world, innerWidth / innerHeight, this.world.node('MainCamera')?.v ?? {});
+    this.look = new GodotLook(this.renderer, this.scene, this.rig.cam, d);
+    await this.look.build('sky/GM_Sky_DockNight_Equirect_PoleFade.png', this.opts);
+    onProgress?.(0.85);
+    await this.audio.load();
+    onProgress?.(0.9);
+    await this.buildMatch();
+    onProgress?.(1);
+    this.resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 2));
+    this.ready = true;
+  }
+
+  /** everything GameFlow.reload_fight() re-instances: fighters, match systems, HUD, camera target */
+  private async buildMatch() {
+    const w = this.world; GameFlow.clearTimeEffects(); GameFlow.paused = false; InputConfig.gameplayEnabled = true;
+    this.ctx = { col: w.col, bodyScript: (b: any) => w.bodyScript(b), nav: this.nav, gd: w };
+    this.fx = new Fx(this.scene); this.particles = new Particles(this.scene); this.drift = new DriftVfx(this.particles);
+    const dir = { isOver: () => this.director?.isOver() ?? false };
+    // Vixen (skate_pawn + SkaterTraversal + VixenCombat + CharacterSpecials + DriftVFX)
+    const vn = w.node('Match_Fighters/Vixen')!;
+    const v = new SkatePawn(this.ctx, vn.v ?? {}); this.vixen = v;
+    v.traversal = new SkaterTraversal(v, w); v.combat = new VixenCombat(v, v.traversal, v.health);
+    this.familyHealth(v, 'Vixen'); v.teleport(w.pos('Match_Fighters/Vixen'), w.yawOf('Match_Fighters/Vixen'));
+    this.rig.target = v.traversal;
+    const roles: [string, AllyRole][] = [['Kailee', AllyRole.KAILEE], ['Brianna', AllyRole.BRIANNA], ['Payton', AllyRole.PAYTON]];
+    this.allies = roles.map(([name, role]) => { const a = new AllyAI(this.ctx, this.fx, dir, role, name); this.familyHealth(a, name); a.teleport(w.pos('Match_Fighters/' + name), w.yawOf('Match_Fighters/' + name)); return a; });
+    Registry.fighters.length = 0; Registry.fighters.push(v, ...this.allies);
+    Registry.breakables.length = 0; Registry.breakables.push(...(w.breakables as any));
+    // Systems/MatchSystems + Systems/Match
+    this.chaos = new MomsChaosMeter(); wireChaosHooks(this.chaos);
+    this.stub = new ShatterSlingshot(this.chaos); this.trickGain = new TrickChaosGain(this.stub, this.chaos);
+    v.combat.synergy = this.stub;
+    for (const a of this.allies) a.resolveRefs(v, this.stub);
+    this.director = new MatchDirector(v, this.allies[0], this.allies[1], this.allies[2]);
+    this.finisher = new SlingshotFinisher(this.director, v, this.allies[0], this.stub); this.director.finisher = this.finisher;
+    this.director.onRetry = () => { void this.reload(); };
+    this.director.spawnMed = (at) => { this.meds.push(new MedPickup(this.scene, this.nav.closestPoint(at), this.medMat)); };
+    this.director.spawnBrutes = () => this.spawnBrutes();
+    const fr = w.node('Systems/SharedFallRecovery')?.v ?? {};
+    this.recovery = new SharedFallRecovery(v, fr.min_x ?? -90, fr.max_x ?? 72, fr.min_z ?? -60, fr.max_z ?? 42, () => this.rig.snapToTarget());
+    // visuals (WarRigVisual.hang for each family member)
+    this.visuals = [];
+    const tr: Record<string, number[]> = { vixen: [1, 0.122, 0.812], kailee: [1, 0.31, 0.627], brianna: [0.122, 0.82, 0.541], payton: [0.604, 0.298, 1] };
+    const fams: [Fighter, string][] = [[v, 'vixen'], [this.allies[0], 'kailee'], [this.allies[1], 'brianna'], [this.allies[2], 'payton']];
+    await Promise.all(fams.map(async ([f, key]) => {
+      const { root, lean } = makeRoot(f.name); this.scene.add(root);
+      const anim = new FighterAnimator(f, f.health, f === v ? v : null); f.animator = anim;
+      const h = await hangWarRig(key, f, root, lean, anim);
+      const ringMesh = (await import('./rig')).teamRing(gcol(tr[key][0], tr[key][1], tr[key][2])); root.add(ringMesh);
+      const sp = new CharacterSpecials(key, h, this.fx);
+      if (f instanceof AllyAI) { f.visualRoot = lean; f.onAttacked.push((k) => sp.onAttacked(k)); }
+      this.visuals.push({ f, root, lean, rig: h, anim, specials: sp });
+    }));
+    const vv = this.visuals.find((x) => x.f === v)!;
+    v.combat.pulseRing = (at, r0, r1, c, s) => this.fx.pulseRing(at, r0, r1, c, s);
+    v.combat.mouthSocket = () => vv.rig?.socket('Socket_Mouth_SonicScream')?.getWorldPosition(new THREE.Vector3()) ?? null;
+    v.combat.onAttackStarted.push((n) => vv.specials?.onVixenAttack(n));
+    if (vv.rig?.wheelTrack) this.drift.setTrack(vv.rig.wheelTrack.half, vv.rig.wheelTrack.z);
+    const camDist = () => this.rig.cam.position.distanceTo(v.pos);
+    v.onDriftStarted.push(() => this.drift.onDriftStarted(camDist())); v.onDriftEnded.push(() => this.drift.onDriftEnded()); v.onWhip.push(() => this.drift.onWhip(camDist()));
+    this.visuals.sort((a, b) => Registry.fighters.indexOf(a.f) - Registry.fighters.indexOf(b.f));
+    this.hud = new MatchHUD(this.container, this.director, v, this.stub, this.finisher, this.chaos, this.allies, () => this.brutes.filter((b) => b.health.isAlive()).length, () => { void this.reload(); });
+    this.hud.layout(innerWidth, innerHeight);
+    this.audio.enterArena('dock', v);
+    for (const f of Registry.fighters) f.health.ready();
+    this.rig.snapToTarget();
+    this.director.start();
+  }
+  private familyHealth(f: Fighter, name: string) { const h = f.health; h.team = Team.FAMILY; h.displayName = name; h.setMax(300); h.downInsteadOfDie = true; h.downedRecoverSeconds = 8; h.recoverFraction = 0.25; h.deactivateAfterDeath = 1.5; }
+
+  /** MatchDirector._spawn_dock_brutes -> IronRoseBrute.spawn (closest navmesh point within 6 m) */
+  private spawnBrutes() {
+    if (this.brutes.some((b) => b.health.isAlive())) return;
+    const spawns: string[] = (this.world.node('Systems/Match/MatchDirector')?.v?.fodder_spawns ?? []).map((s: string) => s.replace('node:/root/Dockyard/', ''));
+    spawns.forEach((p, i) => {
+      let at = this.world.pos(p); const np = this.nav.closestPoint(at); if (np.lengthSq() > 0 && np.distanceTo(at) < 6) at = np;
+      const b = new IronRoseBrute(this.ctx, this.fx, this.director, i); b.teleport(at, 0); b.health.ready();
+      this.brutes.push(b); Registry.fighters.push(b);
+      const { root, lean } = makeRoot(b.name); this.scene.add(root);
+      const vis: Visual = { f: b, root, lean, rig: null, anim: null, specials: null }; this.visuals.push(vis);
+      void hangBrute(b, lean).then((h) => { vis.rig = h; b.meshRoot = h.model; });
+    });
+  }
+
+  async reload() {
+    this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); this.rig?.dispose?.();
+    for (const vis of this.visuals) vis.root.removeFromParent();
+    for (const m of this.meds) m.free(); this.meds = []; this.brutes = []; this.fx?.clear(); this.particles?.points.removeFromParent();
+    SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0;
+    this.drift?.reset();
+    // world state (breakables, dither fades, toxic oil) is part of the reloaded scene
+    this.scene.remove(this.world.scene); this.look.dispose();
+    for (const l of this.look.lights) l.removeFromParent();
+    this.world = await new GdWorld().load('dockyard/'); this.scene.add(this.world.scene);
+    this.rig = new TraversalCameraRig(null as any, this.world, innerWidth / innerHeight, this.world.node('MainCamera')?.v ?? {});
+    this.look = new GodotLook(this.renderer, this.scene, this.rig.cam, this.world.data); await this.look.build('sky/GM_Sky_DockNight_Equirect_PoleFade.png', this.opts);
+    await this.buildMatch(); this.resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 2));
+  }
+
+  // ---------------------------------------------------------------- frame
+  frame(realDt: number) {
+    if (!this.ready) return;
+    realDt = Math.min(realDt, MAX_STEPS / PHYS_HZ);
+    if (InputConfig.pressedAny('pause') && !this.director.isOver()) { /* consumed in process */ }
+    if (!this.paused) {
+      this.acc += realDt; let n = 0;
+      while (this.acc >= 1 / PHYS_HZ && n < MAX_STEPS) { this.acc -= 1 / PHYS_HZ; n++; this.physics((1 / PHYS_HZ) * GameFlow.timeScale); }
+      if (n === MAX_STEPS) this.acc = 0;
+    }
+    this.process(realDt);
+  }
+  step(n: number) { for (let i = 0; i < n; i++) { this.physics((1 / PHYS_HZ) * GameFlow.timeScale); this.process(1 / PHYS_HZ); } }
+
+  private physics(dt: number) {
+    this.physTicks++;
+    InputConfig.ctx = 'phys'; InputConfig.snapshot('phys');
+    this.world.physics(dt);
+    const v = this.vixen;
+    if (v.processing) { v.physics(dt); v.traversal.physics(dt); v.combat.physics(); }
+    for (const a of this.allies) if (a.processing) a.physics(dt);
+    for (const b of this.brutes) if (b.processing) b.physics(dt);
+    for (const vis of this.visuals) vis.rig?.driver?.physics(dt);
+    Tasks.tickPhysics(dt);
+    this.recovery.physics();
+    InputConfig.ctx = 'proc';
+  }
+
+  private process(realDt: number) {
+    this.frames++;
+    InputConfig.ctx = 'proc'; InputConfig.snapshot('proc');
+    // PauseMenu._unhandled_input (process_mode ALWAYS)
+    if (InputConfig.pressedAny('pause') && !this.director.isOver()) { if (this.paused) this.resume(); else this.pause(); }
+    const dt = this.paused ? 0 : realDt * GameFlow.timeScale;
+    if (!this.paused) GameFlow.now += dt;
+    GameFlow.tickReal();
+    if (!this.paused) {
+      Timers.tick(); Tasks.tickProcess(dt);
+      this.world.process(dt);
+      for (const f of Registry.fighters) { if (f.processing) (f as any).process(dt); f.health.process(); }
+      this.stub.process(dt); this.finisher.process(); this.director.process(dt);
+      for (const m of this.meds) m.process(dt); this.meds = this.meds.filter((m) => !(m as any).done);
+      this.fx.process(dt);
+    }
+    // visuals: transforms, animation, wheel ground lock, gear
+    for (const vis of this.visuals) {
+      const f = vis.f; vis.root.visible = f.visible && f.inTree; vis.root.position.copy(f.pos); vis.root.rotation.y = f.yaw + Math.PI;
+      if (!this.paused) { vis.anim?.process(dt); vis.rig?.mixer?.update(dt); vis.rig?.driver?.process(dt); vis.specials?.process(dt); }
+    }
+    const v = this.vixen;
+    if (!this.paused) {
+      const camDist = this.rig.cam.position.distanceTo(v.pos);
+      this.drift.update(dt, v.sk, v.pos, v.pos.y, v.heading, camDist, v.isGrounded, v.planarSpeed());
+      this.particles.update(dt);
+      (this.rig as any).externalFovKick = this.drift.fovKick;
+      this.rig.process(dt);
+      const s = { x: 0, y: 0 }; this.drift.shakeOffset(s);
+      if (s.x || s.y) { const c = this.rig.cam; c.position.add(new THREE.Vector3(s.x, s.y, 0).applyQuaternion(c.quaternion)); c.updateMatrixWorld(); }
+      this.audio.process(dt);
+    }
+    this.hud.process(realDt, this.rig.cam, innerWidth, innerHeight);
+    this.look.follow(v.pos);
+    this.look.render(realDt);
+  }
+
+  // ---------------------------------------------------------------- PauseMenu (scripts/ui/pause_menu.gd)
+  pause() {
+    this.paused = true; GameFlow.paused = true; InputConfig.gameplayEnabled = false; this.audio.ctx?.suspend();
+    const o = document.createElement('div'); o.className = 'gdhud gdpause'; o.style.pointerEvents = 'auto'; this.pauseEl = o; this.container.appendChild(o);
+    const px = (c: number[]) => `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`;
+    const PINK = [1, 0.12, 0.6], CYAN = [0.1, 0.95, 1], TOXIC = [0.4, 1, 0.12];
+    o.innerHTML = `<div class="b" style="inset:0;background:rgba(0,0,0,.8)"></div>
+      <div class="b" style="left:30%;width:40%;bottom:72%;height:0.7%;background:${px(PINK)}"></div>
+      <div class="b" style="left:0;width:100%;bottom:74%;height:12%"><div class="lbl" style="justify-content:center;font-family:GMCinzel;font-size:84px;color:${px(PINK)};-webkit-text-stroke:${2 * 7}px rgba(0,0,0,.85)">PAUSED</div></div>
+      <div class="b gdbtns" style="left:calc(50% - 260px);width:520px;top:30%;display:flex;flex-direction:column;gap:22px"></div>`;
+    const list = o.querySelector('.gdbtns') as HTMLDivElement;
+    const btn = (t: string, c: number[], fn: () => void) => { const b = document.createElement('button'); b.textContent = t;
+      b.style.cssText = `height:72px;font-family:GMOswaldBold;font-size:36px;color:${px(c)};background:rgb(31,31,38);border:3px solid ${px(c)};border-radius:2px;transform:skewX(4.6deg);cursor:pointer`;
+      b.onmouseenter = () => { b.style.color = '#fff'; b.style.background = 'rgb(56,56,66)'; b.style.borderWidth = '4px'; }; b.onmouseleave = () => { b.style.color = px(c); b.style.background = 'rgb(31,31,38)'; b.style.borderWidth = '3px'; };
+      b.onclick = (e) => { e.stopPropagation(); fn(); }; list.appendChild(b); return b; };
+    btn('RESUME', CYAN, () => this.resume()).focus();
+    btn('LEVEL: DOCKYARD', CYAN, () => { this.resume(); void this.reload(); });
+    btn('LEVEL: HYPERDRIVE', PINK, () => { this.resume(); this.onHyperdrive(); });
+    btn('QUIT TO MENU', TOXIC, () => { this.resume(); this.onQuit(); });
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080); o.style.width = innerWidth / s + 'px'; o.style.height = innerHeight / s + 'px'; o.style.transform = `scale(${s})`;
+  }
+  resume() { this.paused = false; GameFlow.paused = false; InputConfig.gameplayEnabled = true; void this.audio.ctx?.resume(); this.pauseEl?.remove(); this.pauseEl = null; }
+
+  resize(w: number, h: number, pr: number) {
+    if (!this.ready && !this.look) return;
+    this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix();
+    this.look.setSize(w, h, pr); this.hud?.layout(w, h);
+  }
+  dispose() {
+    this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.director?.dispose(); this.pauseEl?.remove();
+    SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0; this.look?.dispose();
+  }
+
+  debugApi() {
+    const g = this;
+    return {
+      gd: true,
+      state: () => ({ match: MatchState[g.director.state], banner: GameFlow.now < g.director.bannerUntil ? g.director.bannerText : '', now: GameFlow.now, frames: g.frames, phys: g.physTicks, paused: g.paused,
+        vixen: { pos: g.vixen.pos.toArray(), yaw: g.vixen.yaw, speed: g.vixen.planarSpeed(), grounded: g.vixen.isGrounded, tstate: g.vixen.traversal.state, hp: g.vixen.health.current, blocking: g.vixen.combat.isBlocking, lock: g.vixen.combat.lockTarget?.displayName ?? '', attack: g.vixen.combat.lastAttackName },
+        allies: g.allies.map((a) => ({ name: a.name, pos: a.pos.toArray(), hp: a.health.current, status: a.status })),
+        brutes: g.brutes.map((b) => ({ name: b.name, pos: b.pos.toArray(), hp: b.health.current, alive: b.health.isAlive() })),
+        cam: { pos: g.rig.cam.position.toArray(), fov: g.rig.cam.fov, clip: g.rig.clipDist }, chaos: g.chaos.current, synergy: g.stub.synergyNormalized(), gate: g.finisher.gateReason,
+        faded: g.world.dithers.filter((d: any) => d.amount > 0.01).length, music: g.audio.musicState, sfx: g.audio.played.slice(-20) }),
+      step: (n: number) => g.step(n),
+      tap: (a: string) => InputConfig.tap(a),
+      teleport: (x: number, y: number, z: number, yaw: number) => { g.vixen.traversal.resetTraversal(); g.vixen.teleport(new THREE.Vector3(x, y, z), yaw); g.rig.snapToTarget(); },
+      camAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 50) => { g.rig.cam.position.set(px, py, pz); g.rig.cam.lookAt(tx, ty, tz); g.rig.cam.fov = fov; g.rig.cam.updateProjectionMatrix(); g.rig.cam.updateMatrixWorld(); g.look.render(0); },
+      render: () => g.look.render(0),
+      reload: () => g.reload(),
+      pause: () => g.pause(), resume: () => g.resume(),
+      game: g,
+    };
+  }
+}

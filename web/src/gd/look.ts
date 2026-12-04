@@ -1,0 +1,103 @@
+// Godot Dockyard WorldEnvironment + lights on three.js:
+// - tonemap_mode ACES (Godot 4 tonemap_aces, exposure_bias 1.8, white 1.0) as THREE.CustomToneMapping in the OutputPass
+// - exponential depth fog (fog_mode 0): 1 - exp(-density * length(view)), colour fog_light_color * energy; sky_affect 1
+//   at z_far makes the background the flat fog colour (matches the Godot stills)
+// - ambient_light_source SKY (energy 0.6) + reflections from the same panorama (dock_night_sky.gdshader: tex * tint 0.5 * 2 * exposure 1.1)
+// - glow: additive, threshold 1.0, intensity 0.6, levels 2/3/4 = 0.8/0.4/0.1 -> UnrealBloom mip factors
+// - SSAO (radius 1, intensity 2, power 1.5) -> GTAOPass
+// - lights: energy * PI (three physically-based units); omni/spot falloff = Godot get_omni_attenuation with decay = attenuation
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { gcol } from './core';
+import { xfMatrix, type WorldData } from './world';
+
+let patched = false;
+/** One-time ShaderChunk patch. Only affects materials rendered with a FogExp2 whose density is negative (the Godot flag). */
+export function patchGodotChunks() {
+  if (patched) return; patched = true;
+  const C = THREE.ShaderChunk as any;
+  C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
+vec3 gdAcesCurve( vec3 c ) { return ( c * ( c + 0.0245786 ) - 0.000090537 ) / ( c * ( 0.983729 * c + 0.432951 ) + 0.238081 ); }
+vec3 CustomToneMapping( vec3 color ) {
+  const float bias = 1.8;
+  const mat3 rgb_to_rrt = mat3( vec3( 0.59719, 0.35458, 0.04823 ) * bias, vec3( 0.07600, 0.90834, 0.01566 ) * bias, vec3( 0.02840, 0.13383, 0.83777 ) * bias );
+  const mat3 odt_to_rgb = mat3( vec3( 1.60475, -0.53108, -0.07367 ), vec3( -0.10208, 1.10813, -0.00605 ), vec3( -0.00327, -0.07276, 1.07602 ) );
+  color *= toneMappingExposure;
+  color = color * rgb_to_rrt;
+  vec3 t = gdAcesCurve( max( color, vec3( 0.0 ) ) );
+  t = t * odt_to_rgb;
+  float w = 1.0 * bias; float wt = ( w * ( w + 0.0245786 ) - 0.000090537 ) / ( w * ( 0.983729 * w + 0.432951 ) + 0.238081 );
+  return t / wt;
+}`);
+  C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying float vFogDist;\n#endif\n';
+  C.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogDist = length( mvPosition.xyz );\n#endif\n';
+  C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth; varying float vFogDist;');
+  C.fog_fragment = C.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );', 'float fogFactor = fogDensity < 0.0 ? 1.0 - exp( fogDensity * vFogDist ) : 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );');
+}
+
+export class GodotLook {
+  composer!: EffectComposer; bloom!: UnrealBloomPass; gtao: GTAOPass | null = null; sun!: THREE.DirectionalLight; lights: THREE.Light[] = [];
+  private sunOffset = new THREE.Vector3();
+  constructor(public renderer: THREE.WebGLRenderer, public scene: THREE.Scene, public camera: THREE.PerspectiveCamera, public data: WorldData) {}
+  async build(skyUrl: string, opts: { ssao: boolean }) {
+    patchGodotChunks();
+    const env = this.data.env;
+    const fc = env.fog_light_color as number[]; const fogCol = gcol(fc[0], fc[1], fc[2]).multiplyScalar(env.fog_light_energy ?? 1);
+    this.scene.fog = new THREE.FogExp2(fogCol.getHex(THREE.LinearSRGBColorSpace), -(env.fog_density ?? 0.006));
+    (this.scene.fog as THREE.FogExp2).color.copy(fogCol);
+    this.scene.background = fogCol.clone(); // sky_affect 1 at z_far
+    // ambient + reflections from the sky panorama
+    const tex = await new THREE.TextureLoader().loadAsync(skyUrl);
+    tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.PMREMGenerator(this.renderer); const rt = pm.fromEquirectangular(tex); pm.dispose(); tex.dispose();
+    this.scene.environment = rt.texture;
+    const p = env.sky_material?.params ?? { tint: [0.5, 0.5, 0.5], exposure: 1.1 };
+    const skyGain = new THREE.Color().setRGB(p.tint?.[0] ?? 0.5, 0, 0, THREE.SRGBColorSpace).r * 2 * (p.exposure ?? 1.1); // dock_night_sky: COLOR = tex * tint(source_color, linearised) * 2 * exposure
+    this.scene.environmentIntensity = (env.ambient_light_energy ?? 0.6) * skyGain;
+    // Godot sky u = atan(d.x, -d.z)/2PI + 0.5; three equirect u = atan(d.z, d.x)/2PI + 0.5 -> rotate -90 deg about Y
+    this.scene.environmentRotation.set(0, -Math.PI / 2, 0);
+    // lights
+    for (const l of this.data.lights) {
+      const c = gcol(l.light_color[0], l.light_color[1], l.light_color[2]); const e = (l.light_energy ?? 1) * Math.PI; const m = xfMatrix(l.xf);
+      const pos = new THREE.Vector3().setFromMatrixPosition(m); const fwd = new THREE.Vector3(-m.elements[8], -m.elements[9], -m.elements[10]).normalize();
+      let light: THREE.Light;
+      if (l.class === 'DirectionalLight3D') {
+        const d = new THREE.DirectionalLight(c, e); d.castShadow = !!l.shadow_enabled; this.sun = d; this.sunOffset.copy(fwd).multiplyScalar(-60);
+        d.shadow.mapSize.set(4096, 4096); const s = d.shadow.camera as THREE.OrthographicCamera; s.left = -45; s.right = 45; s.top = 45; s.bottom = -45; s.near = 1; s.far = 160; d.shadow.bias = -0.0004; d.shadow.normalBias = 0.04;
+        this.scene.add(d.target); light = d;
+      } else if (l.class === 'OmniLight3D') { light = new THREE.PointLight(c, e, l.omni_range, l.omni_attenuation ?? 1); light.position.copy(pos); }
+      else { const s = new THREE.SpotLight(c, e, l.spot_range, THREE.MathUtils.degToRad(l.spot_angle), 1, l.spot_attenuation ?? 1); s.position.copy(pos); s.target.position.copy(pos.clone().add(fwd)); this.scene.add(s.target); light = s; }
+      light.name = 'GD_' + l.path; this.scene.add(light); this.lights.push(light);
+    }
+    // post
+    const g = env;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    if (opts.ssao && g.ssao_enabled) {
+      this.gtao = new GTAOPass(this.scene, this.camera, 640, 360);
+      this.gtao.updateGtaoMaterial({ radius: g.ssao_radius ?? 1, distanceExponent: 1, thickness: 1, scale: 1, samples: 12 });
+      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      this.gtao.blendIntensity = 0.75; // Godot: intensity 2 / power 1.5 on ambient only (light_affect 0); GTAO darkens the whole pixel, so it is blended down
+      this.composer.addPass(this.gtao);
+    }
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), g.glow_intensity ?? 0.6, 0, g.glow_hdr_threshold ?? 1);
+    const f = [1, 2, 3, 4, 5].map((i) => g[`glow_levels/${i}`] ?? 0);
+    (this.bloom as any).compositeMaterial.uniforms.bloomFactors.value = f;
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+  }
+  setSize(w: number, h: number, pr: number) { this.composer.setPixelRatio(pr); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); }
+  /** keep the single shadow cascade centred on the action (Godot: PSSM 4 splits over 100 m) */
+  follow(target: THREE.Vector3) { if (!this.sun) return; this.sun.target.position.copy(target); this.sun.position.copy(target).add(this.sunOffset); }
+  render(dt: number) {
+    const prevTM = this.renderer.toneMapping, prevExp = this.renderer.toneMappingExposure;
+    this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = this.data.env.tonemap_exposure ?? 1;
+    this.composer.render(dt);
+    this.renderer.toneMapping = prevTM; this.renderer.toneMappingExposure = prevExp;
+  }
+  dispose() { this.composer.dispose(); this.gtao?.dispose(); (this.scene.environment as THREE.Texture | null)?.dispose(); }
+}
