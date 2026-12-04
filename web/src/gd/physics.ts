@@ -28,6 +28,8 @@ export class CollisionWorld {
   staticBvh: MeshBVH | null = null;
   private triBody: Int32Array = new Int32Array(0);
   dynamics: Body[] = [];
+  /** BoxShape3D bodies (OBB): Godot recovers a capsule that starts inside a box along the shallowest axis */
+  boxes: { body: Body; m: THREE.Matrix4; inv: THREE.Matrix4; half: THREE.Vector3; aabb: THREE.Box3 }[] = [];
 
   add(b: Omit<Body, 'id'>): Body { const body = { ...b, id: this.bodies.length } as Body; this.bodies.push(body); return body; }
 
@@ -39,6 +41,10 @@ export class CollisionWorld {
     this.triBody = map;
     this.staticBvh = n ? new MeshBVH(triGeometry(all), BVH_OPTS) : null;
     this.dynamics = this.bodies.filter((b) => b.dynamic && b.tris.length);
+    this.boxes = [];
+    for (const b of this.bodies) { const src = b.userData?.src; if (!src || src.shape !== 'box' || src.type === 'Area3D' || !src.xf || !src.size || !b.tris.length) continue;
+      const x = src.xf; const m = new THREE.Matrix4().set(x[0], x[3], x[6], x[9], x[1], x[4], x[7], x[10], x[2], x[5], x[8], x[11], 0, 0, 0, 1);
+      this.boxes.push({ body: b, m, inv: m.clone().invert(), half: new THREE.Vector3(src.size[0] / 2, src.size[1] / 2, src.size[2] / 2), aabb: new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(b.tris, 3)) }); }
     for (const b of this.dynamics) { b.bvh = new MeshBVH(triGeometry(b.tris), BVH_OPTS); b.box = new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(b.tris, 3)); }
   }
 
@@ -118,6 +124,19 @@ function depenetrate(world: CollisionWorld, pos: THREE.Vector3, cap: Capsule, ma
       contacts.push({ normal: n.clone(), point: _p1.clone(), body });
       moved = true;
     });
+    // capsule axis fully inside a BoxShape3D: no triangle is within radius, so push out along the shallowest box axis
+    for (const bx of world.boxes) {
+      if (!bx.body.active || !(bx.body.layer & mask)) continue;
+      const mid = _p2.copy(_seg.start).add(_seg.end).multiplyScalar(0.5);
+      if (!bx.aabb.containsPoint(mid)) continue;
+      const l = _p1.copy(mid).applyMatrix4(bx.inv);
+      if (Math.abs(l.x) >= bx.half.x || Math.abs(l.y) >= bx.half.y || Math.abs(l.z) >= bx.half.z) continue;
+      const px = bx.half.x - Math.abs(l.x) + cap.radius, pz = bx.half.z - Math.abs(l.z) + cap.radius, py = bx.half.y - l.y;
+      const ln = new THREE.Vector3(); let depth: number;
+      if (py <= px && py <= pz) { ln.set(0, 1, 0); depth = py + 1e-3; } else if (px <= pz) { ln.set(Math.sign(l.x) || 1, 0, 0); depth = px; } else { ln.set(0, 0, Math.sign(l.z) || 1); depth = pz; }
+      const n = ln.transformDirection(bx.m);
+      pos.addScaledVector(n, depth); contacts.push({ normal: n.clone(), point: pos.clone(), body: bx.body }); moved = true;
+    }
     if (!moved) break;
   }
 }
