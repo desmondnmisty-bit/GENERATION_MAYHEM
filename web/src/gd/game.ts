@@ -149,7 +149,7 @@ export class GdGame {
     }
     this.process(realDt);
   }
-  step(n: number) { for (let i = 0; i < n; i++) { this.physics((1 / PHYS_HZ) * GameFlow.timeScale); this.process(1 / PHYS_HZ); } }
+  step(n: number, renderLast = true) { for (let i = 0; i < n; i++) { this.physics((1 / PHYS_HZ) * GameFlow.timeScale); this.process(1 / PHYS_HZ, renderLast && i === n - 1); } }
 
   private physics(dt: number) {
     this.physTicks++;
@@ -165,7 +165,7 @@ export class GdGame {
     InputConfig.ctx = 'proc';
   }
 
-  private process(realDt: number) {
+  private process(realDt: number, render = true) {
     this.frames++;
     InputConfig.ctx = 'proc'; InputConfig.snapshot('proc');
     // PauseMenu._unhandled_input (process_mode ALWAYS)
@@ -199,7 +199,7 @@ export class GdGame {
     }
     this.hud.process(realDt, this.rig.cam, innerWidth, innerHeight);
     this.look.follow(v.pos);
-    this.look.render(realDt);
+    if (render) this.look.render(realDt);
   }
 
   // ---------------------------------------------------------------- PauseMenu (scripts/ui/pause_menu.gd)
@@ -245,7 +245,8 @@ export class GdGame {
         brutes: g.brutes.map((b) => ({ name: b.name, pos: b.pos.toArray(), hp: b.health.current, alive: b.health.isAlive() })),
         cam: { pos: g.rig.cam.position.toArray(), fov: g.rig.cam.fov, clip: g.rig.clipDist }, chaos: g.chaos.current, synergy: g.stub.synergyNormalized(), gate: g.finisher.gateReason,
         faded: g.world.dithers.filter((d: any) => d.amount > 0.01).length, music: g.audio.musicState, sfx: g.audio.played.slice(-20) }),
-      step: (n: number) => g.step(n),
+      step: (n: number, render = true) => g.step(n, render),
+      park: () => { for (const f of [...g.allies, ...g.brutes]) { f.processing = false; f.pos.set(200, -50, 200); } },
       tap: (a: string) => InputConfig.tap(a),
       teleport: (x: number, y: number, z: number, yaw: number) => { g.vixen.traversal.resetTraversal(); g.vixen.teleport(new THREE.Vector3(x, y, z), yaw); g.rig.snapToTarget(); },
       camAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 50) => { g.rig.cam.position.set(px, py, pz); g.rig.cam.lookAt(tx, ty, tz); g.rig.cam.fov = fov; g.rig.cam.updateProjectionMatrix(); g.rig.cam.updateMatrixWorld(); g.look.render(0); },

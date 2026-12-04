@@ -25,7 +25,7 @@ export class TraversalCameraRig {
     // Godot Camera3D: fov is the vertical FOV (keep_aspect = KEEP_HEIGHT), near 0.05, far 4000
     this.cam = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.05, 4000);
     this.offs.push(SignalBus.on('camera_shake', (s: number, d: number) => this.onShake(s, d)), SignalBus.on('camera_amplify', (f: number, d: number) => { this.ampFov = f; this.ampTotal = Math.max(0.01, d); this.ampUntil = GameFlow.now + d; }));
-    this.snapToTarget();
+    if (this.target) this.snapToTarget();
   }
   dispose() { for (const o of this.offs) o(); }
   private shakeLeft() { return clamp((this.shakeUntil - GameFlow.now) / this.shakeTotal, 0, 1); }

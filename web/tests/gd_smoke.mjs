@@ -13,7 +13,13 @@ await page.evaluateOnNewDocument(() => { window.__gmNoAutoQuality = true; window
 const t0 = Date.now();
 await page.goto(URL + '?gd=1', { waitUntil: 'load', timeout: 180000 });
 await page.keyboard.press('Escape'); // skip cold open
-await page.waitForFunction(() => window.__gmd && window.__gmd.ready, { timeout: 300000, polling: 1000 });
+for (let i = 0; ; i++) {
+  const st = await page.evaluate(() => ({ ready: !!(window.__gmd && window.__gmd.ready), gm: !!(window.__gm && window.__gm.ready), ov: document.getElementById('gd-loading')?.textContent ?? '', ls: document.getElementById('load-status')?.textContent ?? '' }));
+  if (st.ready) break;
+  if (i % 10 === 0) console.log('wait', i, JSON.stringify(st), errs.length ? errs.slice(-3).join(' | ').slice(0, 800) : '');
+  if (i > 300 || errs.some((e) => e.startsWith('pageerror')) || /Failed/.test(st.ov + st.ls)) { console.log('ABORT', JSON.stringify(st)); console.log(errs.join('\n').slice(0, 6000)); await browser.close(); process.exit(1); }
+  await new Promise((r) => setTimeout(r, 1000));
+}
 console.log('loaded in', ((Date.now() - t0) / 1000).toFixed(1), 's');
 await page.evaluate(() => window.__gmd.step(5));
 await page.screenshot({ path: OUT + '/smoke_t0.png' });
