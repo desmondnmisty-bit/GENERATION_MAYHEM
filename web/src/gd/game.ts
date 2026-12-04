@@ -251,6 +251,7 @@ export class GdGame {
       teleport: (x: number, y: number, z: number, yaw: number) => { g.vixen.traversal.resetTraversal(); g.vixen.teleport(new THREE.Vector3(x, y, z), yaw); g.rig.snapToTarget(); },
       camAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 50) => { g.rig.cam.position.set(px, py, pz); g.rig.cam.lookAt(tx, ty, tz); g.rig.cam.fov = fov; g.rig.cam.updateProjectionMatrix(); g.rig.cam.updateMatrixWorld(); g.look.render(0); },
       render: () => g.look.render(0),
+      tune: (o: { env?: number; sun?: number; ao?: boolean; exposure?: number; hud?: boolean }) => { if (o.env !== undefined) g.scene.environmentIntensity = o.env; if (o.sun !== undefined && g.look.sun) g.look.sun.intensity = o.sun; if (o.ao !== undefined && g.look.gtao) g.look.gtao.enabled = o.ao; if (o.exposure !== undefined) g.world.data.env.tonemap_exposure = o.exposure; if (o.hud !== undefined) g.hud.root.style.display = o.hud ? '' : 'none'; return { env: g.scene.environmentIntensity, sun: g.look.sun?.intensity }; },
       reload: () => g.reload(),
       pause: () => g.pause(), resume: () => g.resume(),
       game: g,

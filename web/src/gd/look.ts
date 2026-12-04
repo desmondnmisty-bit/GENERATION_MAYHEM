@@ -1,5 +1,5 @@
 // Godot Dockyard WorldEnvironment + lights on three.js:
-// - tonemap_mode ACES (Godot 4 tonemap_aces, exposure_bias 1.8, white 1.0) as THREE.CustomToneMapping in the OutputPass
+// - tonemap_mode ACES (Godot 4 tonemap_aces, exposure_bias 1.8, white 1.0) + linear->sRGB in a final ShaderPass (OutputPass has no custom tonemap)
 // - exponential depth fog (fog_mode 0): 1 - exp(-density * length(view)), colour fog_light_color * energy; sky_affect 1
 //   at z_far makes the background the flat fog colour (matches the Godot stills)
 // - ambient_light_source SKY (energy 0.6) + reflections from the same panorama (dock_night_sky.gdshader: tex * tint 0.5 * 2 * exposure 1.1)
@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { gcol } from './core';
 import { xfMatrix, type WorldData } from './world';
@@ -20,27 +20,32 @@ let patched = false;
 export function patchGodotChunks() {
   if (patched) return; patched = true;
   const C = THREE.ShaderChunk as any;
-  C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
-vec3 gdAcesCurve( vec3 c ) { return ( c * ( c + 0.0245786 ) - 0.000090537 ) / ( c * ( 0.983729 * c + 0.432951 ) + 0.238081 ); }
-vec3 CustomToneMapping( vec3 color ) {
-  const float bias = 1.8;
-  const mat3 rgb_to_rrt = mat3( vec3( 0.59719, 0.35458, 0.04823 ) * bias, vec3( 0.07600, 0.90834, 0.01566 ) * bias, vec3( 0.02840, 0.13383, 0.83777 ) * bias );
-  const mat3 odt_to_rgb = mat3( vec3( 1.60475, -0.53108, -0.07367 ), vec3( -0.10208, 1.10813, -0.00605 ), vec3( -0.00327, -0.07276, 1.07602 ) );
-  color *= toneMappingExposure;
-  color = color * rgb_to_rrt;
-  vec3 t = gdAcesCurve( max( color, vec3( 0.0 ) ) );
-  t = t * odt_to_rgb;
-  float w = 1.0 * bias; float wt = ( w * ( w + 0.0245786 ) - 0.000090537 ) / ( w * ( 0.983729 * w + 0.432951 ) + 0.238081 );
-  return t / wt;
-}`);
   C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying float vFogDist;\n#endif\n';
   C.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogDist = length( mvPosition.xyz );\n#endif\n';
   C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth; varying float vFogDist;');
   C.fog_fragment = C.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );', 'float fogFactor = fogDensity < 0.0 ? 1.0 - exp( fogDensity * vFogDist ) : 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );');
 }
 
+/** Godot 4 tonemap_aces (tone_mapper.glsl) then the sRGB OETF. Matrices applied as R * c (row dot products). */
+export const GODOT_OUTPUT = {
+  uniforms: { tDiffuse: { value: null }, exposure: { value: 1 }, white: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure; uniform float white; varying vec2 vUv;
+vec3 crv(vec3 x) { return (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081); }
+float crv1(float x) { return (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081); }
+vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+void main() {
+  vec4 t = texture2D(tDiffuse, vUv); vec3 c = max(t.rgb * exposure, vec3(0.0)); const float b = 1.8;
+  vec3 r = b * vec3(dot(vec3(0.59719, 0.35458, 0.04823), c), dot(vec3(0.07600, 0.90834, 0.01566), c), dot(vec3(0.02840, 0.13383, 0.83777), c));
+  vec3 m = crv(r);
+  vec3 o = vec3(dot(vec3(1.60475, -0.53108, -0.07367), m), dot(vec3(-0.10208, 1.10813, -0.00605), m), dot(vec3(-0.00327, -0.07276, 1.07602), m));
+  o /= crv1(white * b);
+  gl_FragColor = vec4(srgb(clamp(o, 0.0, 1.0)), t.a);
+}`,
+};
+
 export class GodotLook {
-  composer!: EffectComposer; bloom!: UnrealBloomPass; gtao: GTAOPass | null = null; sun!: THREE.DirectionalLight; lights: THREE.Light[] = [];
+  output!: ShaderPass; composer!: EffectComposer; bloom!: UnrealBloomPass; gtao: GTAOPass | null = null; sun!: THREE.DirectionalLight; lights: THREE.Light[] = [];
   private sunOffset = new THREE.Vector3();
   constructor(public renderer: THREE.WebGLRenderer, public scene: THREE.Scene, public camera: THREE.PerspectiveCamera, public data: WorldData) {}
   async build(skyUrl: string, opts: { ssao: boolean }) {
@@ -88,16 +93,17 @@ export class GodotLook {
     const f = [1, 2, 3, 4, 5].map((i) => g[`glow_levels/${i}`] ?? 0);
     (this.bloom as any).compositeMaterial.uniforms.bloomFactors.value = f;
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    this.output = new ShaderPass(GODOT_OUTPUT); this.output.uniforms.exposure.value = g.tonemap_exposure ?? 1; this.output.uniforms.white.value = g.tonemap_white ?? 1;
+    this.composer.addPass(this.output);
   }
   setSize(w: number, h: number, pr: number) { this.composer.setPixelRatio(pr); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); }
   /** keep the single shadow cascade centred on the action (Godot: PSSM 4 splits over 100 m) */
   follow(target: THREE.Vector3) { if (!this.sun) return; this.sun.target.position.copy(target); this.sun.position.copy(target).add(this.sunOffset); }
   render(dt: number) {
-    const prevTM = this.renderer.toneMapping, prevExp = this.renderer.toneMappingExposure;
-    this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = this.data.env.tonemap_exposure ?? 1;
+    const prevTM = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping;
+    this.output.uniforms.exposure.value = this.data.env.tonemap_exposure ?? 1;
     this.composer.render(dt);
-    this.renderer.toneMapping = prevTM; this.renderer.toneMappingExposure = prevExp;
+    this.renderer.toneMapping = prevTM;
   }
   dispose() { this.composer.dispose(); this.gtao?.dispose(); (this.scene.environment as THREE.Texture | null)?.dispose(); }
 }
