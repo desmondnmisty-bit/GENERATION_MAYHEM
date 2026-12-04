@@ -12,9 +12,10 @@ page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
 await page.evaluateOnNewDocument(() => { window.__gmNoAutoQuality = true; window.__gmHold = true; });
 await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
 await page.waitForFunction(() => window.__gm && window.__gm.ready, { timeout: 120000 });
-await page.evaluate(() => document.getElementById('cold-open')?.click());
+// the Godot cold open ends in startDock(), which would reset the legacy game mid-test: detach it without finishing it
+await page.evaluate(() => { document.getElementById('cold-open') && (document.querySelector('#cold-open video').pause(), document.getElementById('cold-open').parentElement.remove()); });
 await new Promise((r) => setTimeout(r, 500));
-await page.evaluate(() => { document.getElementById('cold-open')?.click(); window.__gm.startLegacy(); });
+await page.evaluate(() => { window.__gm.startLegacy(); });
 await page.waitForFunction(() => window.__gm.state === 'playing', { timeout: 60000 });
 // open flat stage: no enemies, no colliders, huge intro timer
 await page.evaluate(() => {

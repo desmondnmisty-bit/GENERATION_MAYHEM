@@ -15,9 +15,10 @@ page.on('response', (r) => { if (r.status() >= 400) bad.push(r.status() + ' ' + 
 await page.evaluateOnNewDocument(() => { window.__gmNoAutoQuality = true; window.__gmHold = true; });
 await page.goto(URL, { waitUntil: 'load', timeout: 180000 });
 await page.waitForFunction(() => window.__gm && window.__gm.ready, { timeout: 180000 });
-await page.evaluate(() => document.getElementById('cold-open')?.click());
+// the Godot cold open ends in startDock(), which would reset the legacy game mid-test: detach it without finishing it
+await page.evaluate(() => { document.getElementById('cold-open') && (document.querySelector('#cold-open video').pause(), document.getElementById('cold-open').parentElement.remove()); });
 await new Promise((r) => setTimeout(r, 500));
-await page.evaluate(() => { document.getElementById('cold-open')?.click(); window.__gm.startLegacy(); });
+await page.evaluate(() => { window.__gm.startLegacy(); });
 await page.waitForFunction(() => window.__gm.state === 'playing', { timeout: 60000 });
 await page.waitForFunction(() => window.__gm.rigs().length >= 4, { timeout: 120000 }).catch(() => {});
 let pass = 0, fail = 0; const out = [];

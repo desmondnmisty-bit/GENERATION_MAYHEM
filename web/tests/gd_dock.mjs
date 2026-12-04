@@ -7,9 +7,9 @@ const OUT = process.argv[3] || '/workspace/web_parity_gm_1203/dock_spots/web';
 fs.mkdirSync(OUT, { recursive: true });
 const SPOTS = [['s1_spawn', [34, 0, -9.1], 0], ['s2_crane_yard', [36, 0, -22], 0], ['s3_container_street', [-20, 0, -13], 90], ['s4_kicker_gantry', [6, 0, -7], 90], ['s5_harbor_quay', [20, 0, -3], -90], ['s6_entrance_west', [-60, 0, -15], 90]];
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 900000,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--window-size=1024,576', '--autoplay-policy=no-user-gesture-required'] });
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', `--window-size=${process.env.GM_W||1024},${process.env.GM_H||576}`, '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage();
-await page.setViewport({ width: 1024, height: 576 });
+await page.setViewport({ width: +(process.env.GM_W||1024), height: +(process.env.GM_H||576) });
 const errs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.type() + ': ' + m.text()); });
 page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
