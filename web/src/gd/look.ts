@@ -1,10 +1,11 @@
-// Godot Dockyard WorldEnvironment + lights on three.js:
+// Godot Dockyard / Hyperdrive WorldEnvironment + lights on three.js (values come from world_data.json):
 // - tonemap_mode ACES (Godot 4 tonemap_aces, exposure_bias 1.8, white 1.0) + linear->sRGB in a final ShaderPass (OutputPass has no custom tonemap)
-// - exponential depth fog (fog_mode 0): 1 - exp(-density * length(view)), colour fog_light_color * energy; sky_affect 1
-//   at z_far makes the background the flat fog colour (matches the Godot stills)
-// - ambient_light_source SKY (energy 0.6) + reflections from the same panorama (dock_night_sky.gdshader: tex * tint 0.5 * 2 * exposure 1.1)
-// - glow: additive, threshold 1.0, intensity 0.6, levels 2/3/4 = 0.8/0.4/0.1 -> UnrealBloom mip factors
-// - SSAO (radius 1, intensity 2, power 1.5) -> GTAOPass
+// - Dockyard (2026-12-05 brighten): ambient SKY energy 1.35, tonemap_exposure 1.55, background_energy 1.25,
+//   sky shader exposure 1.45, sun energy 1.7, fill energy 0.75, fog_density 0.004
+// - Hyperdrive: COLOR ambient energy 1.15, background_energy 1.0, tonemap_exposure 1.2, moon 1.15, accents 2.8, fog 0.0055
+// - exponential depth fog (fog_mode 0): 1 - exp(-density * length(view)), colour fog_light_color * energy
+// - glow: additive, threshold 1.0, intensity 0.6 Dock / 0.8 Hyperdrive, levels 2/3/4 = 0.8/0.4/0.1 -> UnrealBloom mip factors
+// - SSAO (radius 1, intensity 2, power 1.5) -> GTAOPass (Dockyard only)
 // - lights: energy * PI (three physically-based units); omni/spot falloff = Godot get_omni_attenuation with decay = attenuation
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -82,8 +83,8 @@ export class GodotLook {
       tex.dispose();
     } else {
       tex.dispose();
-      const p = env.sky_material?.params ?? { tint: [0.5, 0.5, 0.5], exposure: 1.1 };
-      const skyGain = new THREE.Color().setRGB(p.tint?.[0] ?? 0.5, 0, 0, THREE.SRGBColorSpace).r * 2 * (p.exposure ?? 1.1); // dock_night_sky: COLOR = tex * tint(source_color, linearised) * 2 * exposure
+      const p = env.sky_material?.params ?? { tint: [0.5, 0.5, 0.5], exposure: 1.45 };
+      const skyGain = new THREE.Color().setRGB(p.tint?.[0] ?? 0.5, 0, 0, THREE.SRGBColorSpace).r * 2 * (p.exposure ?? 1.45); // dock_night_sky: COLOR = tex * tint(source_color, linearised) * 2 * exposure
       this.scene.environmentIntensity = (env.ambient_light_energy ?? 0.6) * skyGain;
     }
     // Godot sky u = atan(d.x, -d.z)/2PI + 0.5; three equirect u = atan(d.z, d.x)/2PI + 0.5 -> rotate -90 deg about Y
