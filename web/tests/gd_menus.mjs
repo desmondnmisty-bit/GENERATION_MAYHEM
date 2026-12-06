@@ -77,7 +77,7 @@ await click(q('Btn_HOW_TO_PLAY')); await shot('web_start_howto'); await click(q(
 await click(q('Btn_CREDITS'));
 const DED = "Carl Mitchell, Jessica Greene & Glenda Smith without yalls love, support, and backing nothing I've done would have been possible. Love you guys!";
 const cr = await ev(() => document.querySelector('[data-n="Credits"]').innerText);
-check('CREDITS panel: title, creator, SPECIAL THANKS, dedication verbatim, Dark Logic Studios ™', ['CREDITS', 'GENERATION MAYHEM', 'DOCK CONTRACTS', 'A Dark Logic Studios game', 'Created by Misty McDaniel Breeden', 'SPECIAL THANKS', DED, 'Dark Logic Studios ™'].every((k) => cr.includes(k)) && (await ev(() => document.getElementById('dedication').textContent)) === DED);
+check('CREDITS panel: title, creator, SPECIAL THANKS, dedication verbatim, Dark Logic Studios ™', ['CREDITS', 'GENERATION MAYHEM', 'DOCK CONTRACTS', 'A Dark Logic Studios game', 'Misty McDaniel Breeden  —  Creative Director', 'SPECIAL THANKS', DED, 'Dark Logic Studios ™'].every((k) => cr.includes(k)) && (await ev(() => document.getElementById('dedication').textContent)) === DED);
 await shot('web_start_credits');
 await page.keyboard.press('Escape'); await sleep(200);
 check('Esc closes CREDITS, focus back on CREDITS', !(await vis(q('Credits'))) && (await focused()) === 'Btn_CREDITS');

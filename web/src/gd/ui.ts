@@ -176,6 +176,8 @@ export const GMSave = {
 };
 
 // ---------------------------------------------------------------- StartMenu (scripts/ui/start_menu.gd)
+/** Fiction disclaimer (Misty 1206): start screen, credits and the page footer carry this exact text (scripts/ui/start_menu.gd DISCLAIMER). */
+export const DISCLAIMER = "This is a work of fiction. Names, characters, places and events are products of the author's imagination or are used fictitiously. Any resemblance to actual persons, living or dead, or actual events is purely coincidental.";
 export const CREDITS_DEDICATION = "Carl Mitchell, Jessica Greene & Glenda Smith without yalls love, support, and backing nothing I've done would have been possible. Love you guys!";
 const HOW_TO_SEEN_KEY = 'how_to_seen';
 const HOW_TO_BODY = 'MOVE  —  WASD / Left Stick      BRAKE  —  Space / A-Cross (hold)\nLIGHT ATTACK  —  K / Left Click / X-Square\nHEAVY ATTACK  —  L / Right Click / Y-Triangle\nFINISHER / CHECK  —  E / B-Circle\nBLOCK  —  Q / LB      LOCK-ON  —  Tab / Middle Click / RB\nPAUSE  —  Esc / Start      RESTART  —  R      REBIND IN SETTINGS OR PAUSE\n\nWIN OR LOSE, YOU EARN SCRAP.\nBETWEEN ROUNDS: ARM UP — pick an upgrade, CONFIRM, fight stronger.';
@@ -204,6 +206,8 @@ export class StartMenu {
     button(v, 'SETTINGS', GREY, () => hooks.settings(R, () => this.play.focus()), h);
     this.creditsBtn = button(v, 'CREDITS', CYAN, () => this.showCredits(), h);
     button(v, 'QUIT', TOXIC, () => hooks.quit(), h);
+    label(rect(R, 'Disclaimer', [0.03, 0.003], [0.97, 0.038]), DISCLAIMER, 20, [1, 1, 1, 0.88], 'center', false);
+    document.body.classList.add('gm-menu'); // the page footer hides while the start screen carries the same text
     this.play.focus();
     if (!GMSave.flag(HOW_TO_SEEN_KEY)) this.showHowTo();
     const tick = () => { this.raf = requestAnimationFrame(tick); const flick = Math.random() > 0.03 ? 1 : 0.2; const k = 0.6 + 0.4 * Math.abs(Math.sin((performance.now() / 1000) * 7)) * flick; this.bolt.style.background = css([PINK[0] * k, PINK[1] * k, PINK[2] * k]); };
@@ -232,17 +236,18 @@ export class StartMenu {
     const { o, box } = this.overlay('Credits'); this.credits = o;
     label(rect(box, 'H', [0, 0.85], [1, 0.98]), 'CREDITS', 64, PINK);
     const g = label(rect(box, 'Game', [0, 0.7], [1, 0.81]), 'GENERATION MAYHEM', 72, PINK); setFont(g, 'GMCinzel');
-    label(rect(box, 'Sub', [0, 0.645], [1, 0.7]), 'DOCK CONTRACTS', 30, CYAN);
-    label(rect(box, 'Studio', [0, 0.585], [1, 0.64]), 'A Dark Logic Studios game', 30, WHITE, 'center', false);
-    label(rect(box, 'Creator', [0, 0.53], [1, 0.585]), 'Created by Misty McDaniel Breeden', 30, WHITE, 'center', false);
-    label(rect(box, 'ThanksH', [0, 0.45], [1, 0.51]), 'SPECIAL THANKS', 34, PINK);
-    const ded = label(rect(box, 'Dedication', [0.1, 0.27], [0.9, 0.45]), CREDITS_DEDICATION, 30, WHITE, 'center', false); ded.id = 'dedication';
-    label(rect(box, 'End', [0, 0.2], [1, 0.26]), 'Dark Logic Studios ™', 28, CYAN);
+    label(rect(box, 'Sub', [0, 0.655], [1, 0.7]), 'DOCK CONTRACTS', 30, CYAN);
+    label(rect(box, 'Studio', [0, 0.605], [1, 0.655]), 'A Dark Logic Studios game', 30, WHITE, 'center', false);
+    label(rect(box, 'Creator', [0, 0.555], [1, 0.605]), 'Misty McDaniel Breeden  —  Creative Director', 30, WHITE, 'center', false);
+    label(rect(box, 'ThanksH', [0, 0.5], [1, 0.555]), 'SPECIAL THANKS', 34, PINK);
+    const ded = label(rect(box, 'Dedication', [0.1, 0.375], [0.9, 0.5]), CREDITS_DEDICATION, 28, WHITE, 'center', false); ded.id = 'dedication';
+    label(rect(box, 'Disclaimer', [0.08, 0.25], [0.92, 0.37]), DISCLAIMER, 20, [1, 1, 1, 0.88], 'center', false);
+    label(rect(box, 'End', [0, 0.19], [1, 0.245]), 'Dark Logic Studios ™', 28, CYAN);
     const backBox = rect(box, 'Back', [0.5, 0.05], [0.5, 0.05], [-260, 0], [260, 92]);
     const back = button(backBox, 'BACK', PINK, () => this.closeCredits()); back.style.position = 'absolute'; back.style.inset = '0'; back.focus();
   }
   private closeCredits() { if (this.credits) this.credits.style.display = 'none'; this.creditsBtn.focus(); }
-  dispose() { cancelAnimationFrame(this.raf); removeEventListener('keydown', this.onKey); for (const el of this.root.querySelectorAll<HTMLElement>('.stop')) Focus.pop(el); Focus.pop(this.root); this.layer.dispose(); }
+  dispose() { document.body.classList.remove('gm-menu'); cancelAnimationFrame(this.raf); removeEventListener('keydown', this.onKey); for (const el of this.root.querySelectorAll<HTMLElement>('.stop')) Focus.pop(el); Focus.pop(this.root); this.layer.dispose(); }
 }
 
 // ---------------------------------------------------------------- ColdOpen (scripts/ui/cold_open.gd)
