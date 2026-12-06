@@ -13,6 +13,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { gcol } from './core';
 import { xfMatrix, type WorldData } from './world';
 
@@ -49,7 +50,7 @@ void main() {
 };
 
 export class GodotLook {
-  output!: ShaderPass; composer!: EffectComposer; bloom!: UnrealBloomPass; gtao: GTAOPass | null = null; sun!: THREE.DirectionalLight; lights: THREE.Light[] = [];
+  output!: ShaderPass; fxaa: ShaderPass | null = null; composer!: EffectComposer; bloom!: UnrealBloomPass; gtao: GTAOPass | null = null; sun!: THREE.DirectionalLight; lights: THREE.Light[] = [];
   private sunOffset = new THREE.Vector3(); ambient: THREE.AmbientLight | null = null; noIblDiffuse = false;
   /** COLOR ambient: flag every lit material under root (call after hanging new meshes) */
   prep(root: THREE.Object3D) {
@@ -104,7 +105,11 @@ export class GodotLook {
     }
     // post
     const g = env;
-    this.composer = new EffectComposer(this.renderer);
+    // Smoothing (Misty 1206 'characters look blocky, can see the lines'): the composer's default HDR target has NO multisampling, so the
+    // canvas antialias:true never applied to the Godot-port levels. Render into a 4x MSAA half-float target (2x on LOW), then FXAA on the sRGB result.
+    const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const msaaRt = new THREE.WebGLRenderTarget(Math.max(1, db.x), Math.max(1, db.y), { type: THREE.HalfFloatType, samples: opts.ssao ? 4 : 2 });
+    this.composer = new EffectComposer(this.renderer, msaaRt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     if (opts.ssao && g.ssao_enabled) {
       this.gtao = new GTAOPass(this.scene, this.camera, 640, 360);
@@ -119,8 +124,10 @@ export class GodotLook {
     this.composer.addPass(this.bloom);
     this.output = new ShaderPass(GODOT_OUTPUT); this.output.uniforms.exposure.value = g.tonemap_exposure ?? 1; this.output.uniforms.white.value = g.tonemap_white ?? 1;
     this.composer.addPass(this.output);
+    this.fxaa = new ShaderPass(FXAAShader); this.fxaa.uniforms['resolution'].value.set(1 / Math.max(1, db.x), 1 / Math.max(1, db.y));
+    this.composer.addPass(this.fxaa);
   }
-  setSize(w: number, h: number, pr: number) { this.composer.setPixelRatio(pr); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); }
+  setSize(w: number, h: number, pr: number) { this.composer.setPixelRatio(pr); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); this.fxaa?.uniforms['resolution'].value.set(1 / (w * pr), 1 / (h * pr)); }
   /** keep the single shadow cascade centred on the action (Godot: PSSM 4 splits over 100 m) */
   follow(target: THREE.Vector3) { if (!this.sun) return; this.sun.target.position.copy(target); this.sun.position.copy(target).add(this.sunOffset); }
   render(dt: number) {

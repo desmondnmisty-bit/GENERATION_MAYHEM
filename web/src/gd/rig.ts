@@ -12,7 +12,12 @@ import type { Fighter } from './core';
 import { FighterAnimator } from './anim';
 
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-export function loadGltf(url: string) { return new Promise<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF>((res, rej) => loader.load(url, res, undefined, rej)); }
+/** Character textures sample with 8x anisotropy (three clamps to the GPU maximum) so grazing angles do not smear into blocky bands. */
+export function anisotropic(root: THREE.Object3D, level = 8) {
+  root.traverse((o) => { const m = (o as THREE.Mesh).material; if (!m) return; for (const mm of Array.isArray(m) ? m : [m]) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap']) { const t = (mm as any)[k] as THREE.Texture | null; if (t && t.anisotropy < level) { t.anisotropy = level; t.needsUpdate = true; } } });
+}
+/** aniso=false for level worlds (their materials stay as authored); characters keep the default. */
+export function loadGltf(url: string, aniso = true) { return new Promise<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF>((res, rej) => loader.load(url, (g) => { if (aniso) anisotropic(g.scene); res(g); }, undefined, rej)); }
 
 export interface RigHandle {
   root: THREE.Group; lean: THREE.Group; model: THREE.Object3D | null; driver: SkaterWheelDriver | null; mixer: THREE.AnimationMixer | null;

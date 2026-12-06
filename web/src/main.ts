@@ -47,7 +47,8 @@ function resize() {
   gd?.resize(w, h, pr);
 }
 function setupComposer() {
-  composer = new EffectComposer(renderer);
+  const db = renderer.getDrawingBufferSize(new THREE.Vector2()); // MSAA target: the composer's default target has no multisampling, so canvas antialias never applied
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.max(1, db.x), Math.max(1, db.y), { type: THREE.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
   // Godot WorldEnvironment glow (dockyard.tscn / hyperdrive.tscn): additive, glow_hdr_threshold 1.0, glow_intensity 0.6 Dock / 0.8 Hyperdrive (radius kept)
   bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), GODOT_GLOW.dock, 0.55, GODOT_GLOW.threshold);

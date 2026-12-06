@@ -111,7 +111,7 @@ export class GdWorld {
     this.data = data; for (const n of data.nodes) this.byPath.set(n.p, n);
     this.buildCollision(new Float32Array(tris));
     onProgress?.(0.2);
-    const g = await loadGltf(base + glb);
+    const g = await loadGltf(base + glb, false);
     onProgress?.(0.9);
     this.buildVisuals(g.scene);
     this.buildScripts();
