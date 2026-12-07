@@ -48,11 +48,19 @@ namespace GenerationMayhem.Art
             var kit = new GameObject("WarRigTireStandIn").transform;
             kit.SetParent(root, false);
 
+            var spinner = kit.gameObject.AddComponent<WarRigWheelSpin>();
             for (int s = -1; s <= 1; s += 2)
             {
+                // Wheel fix (Misty 1207, lockstep w/ web game.ts addTruckTires): clean zero-rotation pivot at the hub,
+                // the tire sits inside it at (0,0,0), and ONLY the pivot spins (about the X axle) in WarRigWheelSpin.
+                var pivot = new GameObject(s < 0 ? "Tire_L_SpinPivot" : "Tire_R_SpinPivot").transform;
+                pivot.SetParent(kit, false);
+                pivot.localPosition = new Vector3(s * X, R + T, 0f);
+                pivot.localRotation = Quaternion.identity;
                 var w = new GameObject(s < 0 ? "Tire_L" : "Tire_R").transform;
-                w.SetParent(kit, false);
-                w.localPosition = new Vector3(s * X, R + T, 0f);
+                w.SetParent(pivot, false);
+                w.localPosition = Vector3.zero;
+                spinner.Add(pivot, Vector3.right, R + T);
 
                 // Rubber torus approx: thin cylinder as tire carcass (axis = local X)
                 var tire = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -132,6 +140,68 @@ namespace GenerationMayhem.Art
                 }
             }
             r.sharedMaterial = m;
+        }
+    }
+
+    /// <summary>
+    /// Wheel fix (Misty 1207), lockstep with the Three.js pivot fix. Every wheel is spun through a clean pivot Transform:
+    ///   1. pivot = new Transform at the wheel's position, rotation zero, under the wheel's mount;
+    ///   2. the wheel goes inside the pivot with localPosition (0,0,0) and keeps its own baked rotation;
+    ///   3. each frame only the pivot's localRotation changes: AngleAxis(angle, axle).
+    /// Never <c>wheel.localRotation *=</c> / <c>Rotate()</c> on the wheel itself (that is what wobbles).
+    /// Axle = the wheel's true axle in the PIVOT frame. Stand-in tires use X (Vector3.right); a model wheel whose baked rotation
+    /// turns its own X axle elsewhere gets <c>wheel.localRotation * Vector3.right</c> (see <see cref="WrapExisting"/>).
+    /// Roll rate = ground speed / radius, like web tickTires (speed capped at 40 m/s).
+    /// </summary>
+    public class WarRigWheelSpin : MonoBehaviour
+    {
+        struct Entry { public Transform pivot; public Vector3 axle; public float radius; public float angle; }
+        readonly System.Collections.Generic.List<Entry> _wheels = new System.Collections.Generic.List<Entry>();
+        Vector3 _last; bool _hasLast;
+
+        /// <summary>Register an existing clean pivot (rotation zero) that spins about <paramref name="axle"/> (pivot-local).</summary>
+        public void Add(Transform pivot, Vector3 axle, float radius)
+        {
+            if (pivot == null) return;
+            _wheels.Add(new Entry { pivot = pivot, axle = axle.normalized, radius = Mathf.Max(radius, 0.01f), angle = 0f });
+        }
+
+        /// <summary>
+        /// Wrap a model wheel (e.g. Wheel_L / Wheel_R) in a clean pivot at its position and register it.
+        /// The wheel keeps its baked localRotation/scale; only its localPosition becomes zero.
+        /// <paramref name="axleInWheelLocal"/> is the wheel's own axle (X for the war-rig GLBs); the axle used for spinning is
+        /// that vector carried by the wheel's baked rotation, i.e. the true axle in the pivot frame.
+        /// </summary>
+        public Transform WrapExisting(Transform wheel, Vector3 axleInWheelLocal, float radius)
+        {
+            if (wheel == null || wheel.parent == null) return null;
+            var pivot = new GameObject(wheel.name + "_SpinPivot").transform;
+            pivot.SetParent(wheel.parent, false);
+            pivot.localPosition = wheel.localPosition;
+            pivot.localRotation = Quaternion.identity;
+            pivot.localScale = Vector3.one;
+            wheel.SetParent(pivot, false);   // keeps localRotation / localScale as shipped
+            wheel.localPosition = Vector3.zero;
+            Add(pivot, wheel.localRotation * axleInWheelLocal, radius);
+            return pivot;
+        }
+
+        void LateUpdate()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f || _wheels.Count == 0) return;
+            Vector3 p = transform.position;
+            float v = _hasLast ? Mathf.Sqrt((p.x - _last.x) * (p.x - _last.x) + (p.z - _last.z) * (p.z - _last.z)) / dt : 0f;
+            _last = p; _hasLast = true;
+            float sp = Mathf.Min(v, 40f);
+            for (int i = 0; i < _wheels.Count; i++)
+            {
+                var e = _wheels[i];
+                if (e.pivot == null) continue;
+                e.angle = Mathf.Repeat(e.angle + (sp / e.radius) * dt * Mathf.Rad2Deg, 360f);
+                e.pivot.localRotation = Quaternion.AngleAxis(e.angle, e.axle);   // the clean pivot is the ONLY thing that rotates
+                _wheels[i] = e;
+            }
         }
     }
 
