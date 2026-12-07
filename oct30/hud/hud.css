@@ -1,0 +1,38 @@
+/* Misty's HUD (art from GM_HUD_sheet_misty.jpg, 2026-12-07). Oct 30 build only. */
+#hud-bars,#abilities,#hint,#tpause,#chaos-label,#chaos-bar{display:none!important}
+#tbtns button[data-k="cone"],#tbtns button[data-k="sling"]{display:none!important}
+#gmh{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden;font-family:Impact,"Arial Black","Franklin Gothic Heavy",sans-serif;-webkit-user-select:none;user-select:none}
+#gmh.off{display:none}
+#gmh img,#gmh canvas{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none;user-drag:none;image-rendering:auto}
+#gmh .gmh-el{position:absolute}
+#gmh-score{position:absolute;text-align:center;font-weight:900;font-family:Impact,Haettenschweiler,"Arial Narrow","Roboto Condensed",sans-serif;color:#ff5c93;letter-spacing:.07em;line-height:1;white-space:nowrap;text-shadow:0 0 8px #ff1f6a,0 2px 0 #000,0 0 2px #000,2px 0 0 #000,-2px 0 0 #000}
+#gmh-score.pop{animation:gmhpop .25s ease-out}
+@keyframes gmhpop{0%{transform:scale(1.25)}100%{transform:scale(1)}}
+#gmh-ringglow{position:absolute;border-radius:50%;opacity:0;pointer-events:none;box-shadow:0 0 14px 4px rgba(255,31,207,.9),inset 0 0 12px 2px rgba(80,240,255,.6)}
+#gmh-ringglow.on{animation:gmhglow .55s infinite alternate}
+@keyframes gmhglow{0%{opacity:.25}100%{opacity:1}}
+#gmh-kailee{position:absolute;color:#ffb070;font-size:11px;letter-spacing:.06em;line-height:1;text-shadow:0 1px 0 #000,0 0 3px #000}
+#gmh-kailee .kb{position:relative;height:7px;margin-top:3px;background:#0a0408cc;border:1px solid #000;border-radius:2px;overflow:hidden}
+#gmh-kailee .kf{height:100%;width:100%;background:linear-gradient(90deg,#ff5a1f,#ffb070)}
+#gmh-kailee.down .kf{background:repeating-linear-gradient(45deg,#755,#755 5px,#322 5px 10px)}
+.gmh-btn{position:absolute;pointer-events:auto;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:filter .12s,transform .06s}
+.gmh-btn img{position:static!important;width:100%;height:auto;display:block}
+.gmh-btn.dn{transform:scale(.92);filter:brightness(1.35)}
+.gmh-btn.dim{filter:brightness(.55) saturate(.7)}
+.gmh-btn.ready{animation:gmhready .6s infinite alternate}
+@keyframes gmhready{0%{filter:drop-shadow(0 0 2px #ff1fcf)}100%{filter:drop-shadow(0 0 10px #ff1fcf) brightness(1.2)}}
+.gmh-btn.visual{cursor:default}
+.gmh-btn.muted{filter:grayscale(1) brightness(.6)}
+/* keep the info the art has no slot for: wave, hostiles, objective, boss bar, ready prompt */
+#hud-wave{right:auto!important;left:0;top:0;text-align:left!important}
+#wave-label{font-size:20px!important}
+#enemy-count{font-size:12px!important}
+#objective{left:0!important;transform:none!important;top:0;font-size:13px!important;padding:3px 10px!important;white-space:normal!important;max-width:42vw}
+#boss{width:min(420px,60vw)!important}
+#boss .bar{width:100%!important}
+#chaos-wrap{width:auto!important;bottom:12px!important}
+#chaos-ready{font-size:15px!important;margin:0!important;white-space:nowrap}
+@media (max-width:900px){#chaos-wrap{width:auto!important}}
+/* touch: stick and punch/hop move out of the HUD's way (positions set by hud.js) */
+#tbtns{grid-template-columns:1fr 1fr!important;gap:10px!important}
+#tbtns button{width:68px!important;height:68px!important}
