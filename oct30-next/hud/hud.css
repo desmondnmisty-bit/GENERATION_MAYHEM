@@ -1,6 +1,6 @@
 /* Misty's HUD (art from GM_HUD_sheet_misty.jpg, 2026-12-07). Oct 30 build only. */
 #hud-bars,#abilities,#hint,#tpause,#chaos-label,#chaos-bar{display:none!important}
-#tbtns{display:none!important} /* 12-07 Misty: PUNCH and HOP touch buttons removed (keyboard J / Space still work) */
+#tbtns button[data-k="cone"],#tbtns button[data-k="sling"]{display:none!important}
 #gmh{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden;font-family:Impact,"Arial Black","Franklin Gothic Heavy",sans-serif;-webkit-user-select:none;user-select:none}
 #gmh.off{display:none}
 #gmh img,#gmh canvas{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none;user-drag:none;image-rendering:auto}

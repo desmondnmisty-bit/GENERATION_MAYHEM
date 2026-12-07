@@ -13,7 +13,7 @@
   };
   var RADAR_RANGE = 40, SPEED_FULL = 11, COMBO_SLOTS = 17;
   var BASEURL = (document.currentScript && document.currentScript.src) ? document.currentScript.src.replace(/[^\/]*$/, '') : 'hud/';
-  var V = '?v=1207n';
+  var V = '?v=1207p';
   var NAMES = ['title', 'chaos', 'radar', 'panel_base', 'panel_art', 'btn_slingshot', 'btn_scream', 'btn_drift', 'btn_brake', 'btn_pause', 'btn_volume'];
   var imgs = {}, loaded = 0;
   NAMES.forEach(function (n) {
