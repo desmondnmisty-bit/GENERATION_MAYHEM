@@ -13,13 +13,13 @@
   };
   var RADAR_RANGE = 40, SPEED_FULL = 11, COMBO_SLOTS = 17;
   var BASEURL = (document.currentScript && document.currentScript.src) ? document.currentScript.src.replace(/[^\/]*$/, '') : 'hud/';
-  var V = '?v=1207a';
+  var V = '?v=1207p';
   var NAMES = ['title', 'chaos', 'radar', 'panel_base', 'panel_art', 'btn_slingshot', 'btn_scream', 'btn_drift', 'btn_brake', 'btn_pause', 'btn_volume'];
   var imgs = {}, loaded = 0;
   NAMES.forEach(function (n) {
     var im = new Image(); im.onload = function () { loaded++; if (loaded === NAMES.length) start(); };
     im.onerror = function () { console.warn('[gm-hud] missing', n); loaded++; if (loaded === NAMES.length) start(); };
-    im.src = BASEURL + n + '.webp' + V; imgs[n] = im;
+    im.src = BASEURL + (n === 'panel_base' ? 'panel_base_vixen' : n) + '.webp' + V; imgs[n] = im;   // 12-07: Vixen portrait in the frame (stamped v010 art)
   });
 
   var root, el = {}, pctx, rctx, muted = false, lastKey = '', lastScore = -1, dims = {};
@@ -35,7 +35,7 @@
   var ACTIONS = {
     slingshot: {tap: 'KeyL'},
     scream:    {tap: 'KeyK'},
-    drift:     null,                                   // no drift move in this build: art only
+    drift:     {hold: 'KeyC'},                         // 12-07: power-slide drift (hold) -> derby whip on release
     brake:     {hold: 'ShiftLeft'},
     pause:     {tap: 'KeyP', needPlaying: true},
     volume:    {tap: 'KeyM', always: true}
@@ -98,13 +98,13 @@
       titleW = 300 * u; titleLeft = (vw - titleW) / 2;
       chaosW = 190 * u; chaosL = titleLeft + titleW + 2 * u; chaosT = titleTop + 0.08 * titleW * tr[1] / tr[0];
       radarW = 200 * u; radarL = vw - radarW - 6;
-      panelW = 430 * u; tile = Math.max(46, 63 * u); cols = 3;
+      panelW = 430 * u * 0.6; tile = Math.max(46, 63 * u); cols = 3;   // 12-07: panel 60% size, top-left
     } else {
       u = clamp(vw / 760, 0.4, 0.8);
       titleW = 0.40 * vw; titleLeft = 8;
       chaosW = 0.27 * vw; chaosL = 8 + (titleW - chaosW) / 2; chaosT = titleTop + titleW * tr[1] / tr[0] + 2;
       radarW = 0.30 * vw; radarL = vw - radarW - 6;
-      panelW = Math.min(0.62 * vw, 430); tile = Math.max(46, Math.min(56, 0.14 * vw)); cols = 2;
+      panelW = Math.min(0.62 * vw, 430) * 0.6; tile = Math.max(46, Math.min(56, 0.14 * vw)); cols = 2;
     }
     var titleH = titleW * tr[1] / tr[0], chaosH = chaosW * cr[1] / cr[0], radarH = radarW * rr[1] / rr[0];
     var panelH = panelW * GEO.panel.h / GEO.panel.w;
@@ -114,9 +114,12 @@
     el.score.style.cssText += ';left:' + Math.round(chaosL) + 'px;top:' + Math.round(chaosT + chaosH + 1) + 'px;width:' + Math.round(chaosW) + 'px;font-size:' + Math.round(fs) + 'px';
     setBox(el.radar, radarL, radarT, radarW, rr[0], rr[1]);
     setBox(el.rcv, radarL, radarT, radarW, rr[0], rr[1]);
-    setBox(el.pcv, m, vh - m - panelH, panelW, GEO.panel.w, GEO.panel.h);
+    var tlLeft = m, tlTop = m;
+    if (portrait) { tlLeft = 8; tlTop = chaosT + chaosH + fs + 8; }
+    var panelL = tlLeft - 4, panelT = tlTop + 42;          // 12-07: under 'WAVE 1/4 / STAND BY', above the objective
+    setBox(el.pcv, panelL, panelT, panelW, GEO.panel.w, GEO.panel.h);
     var pk = panelW / GEO.panel.w, rg = GEO.ring, ringR = (rg.r1 + 6) * S * pk;
-    var gx = m + rg.cx * S * pk, gy = vh - m - panelH + rg.cy * S * pk;
+    var gx = panelL + rg.cx * S * pk, gy = panelT + rg.cy * S * pk;
     el.ringglow.style.cssText += ';left:' + Math.round(gx - ringR) + 'px;top:' + Math.round(gy - ringR) + 'px;width:' + Math.round(ringR * 2) + 'px;height:' + Math.round(ringR * 2) + 'px';
     // buttons
     gap = Math.max(3, tile * 0.04);
@@ -130,17 +133,16 @@
     });
     // Kailee mini bar (not in the art: ally health stays visible)
     var kw = Math.max(90, panelW * 0.5);
-    el.kailee.style.left = Math.round(m + panelW * 0.28) + 'px'; el.kailee.style.top = Math.round(vh - m - panelH - 18) + 'px'; el.kailee.style.width = Math.round(kw) + 'px';
+    var kTop = panelT + panelH + 2;                         // 12-07: Kailee bar right under the panel
+    el.kailee.style.left = Math.round(panelL + panelW * 0.28) + 'px'; el.kailee.style.top = Math.round(kTop) + 'px'; el.kailee.style.width = Math.round(kw) + 'px';
     // old-HUD text moves
     var wave = document.getElementById('hud-wave'), obj = document.getElementById('objective'), boss = document.getElementById('boss');
-    var tlLeft = m, tlTop = m;
-    if (portrait) { tlLeft = 8; tlTop = chaosT + chaosH + fs + 8; }
     if (wave) { wave.style.left = tlLeft + 'px'; wave.style.top = tlTop + 'px'; }
-    if (obj) { obj.style.left = tlLeft + 'px'; obj.style.top = (tlTop + 46) + 'px'; obj.style.maxWidth = (portrait ? vw - 16 : Math.max(120, (vw - titleW) / 2 - 20)) + 'px'; }
-    if (boss) { boss.style.top = (portrait ? tlTop + 92 : titleTop + titleH + 6) + 'px'; }
+    if (obj) { obj.style.left = tlLeft + 'px'; obj.style.top = Math.round(kTop + 26) + 'px'; obj.style.maxWidth = (portrait ? vw - 16 : Math.max(120, (vw - titleW) / 2 - 20)) + 'px'; }
+    if (boss) { boss.style.top = (portrait ? kTop + 70 : titleTop + titleH + 6) + 'px'; }
     // touch controls: stick above the panel, punch/hop above the buttons
     var stick = document.getElementById('stick'), tb = document.getElementById('tbtns');
-    if (stick) { stick.style.bottom = Math.round(panelH + m + 30) + 'px'; stick.style.left = '24px'; }
+    if (stick) { stick.style.bottom = Math.round(m + 30) + 'px'; stick.style.left = '24px'; }   // 12-07: panel moved up, stick back to bottom-left
     if (tb) { tb.style.right = (portrait ? m : Math.round(btnW + m + 18)) + 'px'; tb.style.bottom = Math.round(portrait ? btnH + m + 12 : m + 6) + 'px'; }
     var cr2 = document.getElementById('chaos-ready'); if (cr2 && touch) cr2.innerHTML = 'SHATTER-SLINGSHOT READY — TAP <b>SLINGSHOT</b>';
     dims = {vw: vw, vh: vh, portrait: portrait, touch: touch, panelW: panelW, radarW: radarW};
