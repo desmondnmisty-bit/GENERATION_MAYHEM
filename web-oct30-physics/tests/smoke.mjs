@@ -1,0 +1,28 @@
+import puppeteer from '/workspace/gm_wheelfix_1207/src/web/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js';
+const name = process.argv[2] || 'next', W = +(process.argv[3] || 1280), H = +(process.argv[4] || 720), touch = process.argv[5] === 'touch';
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new',
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', `--window-size=${W},${H}`, '--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage();
+await page.setViewport({ width: W, height: H, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
+const errs = [];
+page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+await page.evaluateOnNewDocument(() => { window.__gmNoAutoQuality = true; });
+await page.goto(`http://localhost:4310/${name}/`, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__gm && window.__gm.ready, { timeout: 180000 });
+await page.evaluate(() => { const c = document.getElementById('cold-open'); c && c.remove(); });
+await page.evaluate(() => document.getElementById('btn-play').click());
+await new Promise((r) => setTimeout(r, 1500));
+const sk = async () => page.evaluate(() => window.__gm.skate ? window.__gm.skate() : window.__gm.vixen());
+console.log('start', JSON.stringify(await sk()));
+await page.keyboard.down('KeyW'); await new Promise((r) => setTimeout(r, 2500));
+console.log('W 2.5s', JSON.stringify(await sk()));
+await page.keyboard.down('KeyD'); await page.keyboard.down('KeyC'); await new Promise((r) => setTimeout(r, 900));
+console.log('drift', JSON.stringify(await sk()));
+await page.keyboard.up('KeyC'); await page.keyboard.up('KeyD'); await new Promise((r) => setTimeout(r, 300));
+console.log('whip', JSON.stringify(await sk()));
+await page.keyboard.up('KeyW');
+await page.screenshot({ path: `/workspace/generation-mayhem/oct30_physics_1207/shots/smoke_${name}_${W}x${H}.png` });
+console.log('fps', await page.evaluate(() => window.__gmFps), 'render', JSON.stringify(await page.evaluate(() => window.__gm.renderInfo())));
+console.log(errs.join('\n') || 'no errors');
+await browser.close();
