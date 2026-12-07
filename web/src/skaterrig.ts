@@ -153,19 +153,36 @@ export const WHEEL_DRIVER = {
 };
 export interface DriverBody { pos: THREE.Vector3; vel: THREE.Vector3; heading: number; y: number; grounded: boolean }
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE.Matrix3(), _m4 = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _m3 = new THREE.Matrix3(), _m4 = new THREE.Matrix4();
 
 export class SkaterWheelDriver {
   roll = 0; spinAngle = 0; lastForwardSpeed = 0; rigCorrection = 0; wheelCorrection = 0;
   private lastYaw = 0; private hasYaw = false;
   private base: THREE.Vector3; private wheelBase: THREE.Vector3[]; private wheelY: number[]; private camber: THREE.Quaternion[]; private rigY = 0;
+  /** Wheel fix (Misty 1207): each tire gets a clean pivot Group at the wheel's position (rotation zero). The wheel sits inside it with position (0,0,0)
+   *  and keeps its own baked rotation. Only the pivot turns: spin about the true axle (+ carve camber), never `wheel.rotation.x +=`. */
+  pivots: THREE.Group[] = []; private axle: THREE.Vector3[] = []; private spin: number[] = [];
   /** external roll (Vixen: game.skRoll is the same formula with SkateState); null = compute from the body. */
   rollSource: (() => number) | null = null;
   drifting: () => boolean = () => false;
   constructor(public body: DriverBody, public root: THREE.Object3D, public leanGroup: THREE.Object3D, public instance: THREE.Object3D, public wheels: DressedWheel[], public wheelRadius: number) {
     this.base = instance.position.clone();
-    this.wheelBase = wheels.map((w) => w.node.position.clone());
+    for (const w of wheels) {
+      const node = w.node, mount = node.parent!;
+      // 1. clean pivot node with zeroed rotation, at the wheel's position, under the wheel's mount (bone)
+      const pivot = new THREE.Group(); pivot.name = node.name + '_SpinPivot'; pivot.position.copy(node.position); mount.add(pivot);
+      // 2. wheel goes inside the pivot, position zeroed (its baked rotation/scale stay as shipped)
+      node.position.set(0, 0, 0); pivot.add(node);
+      // true axle in the pivot frame = wheel local X (dresser: "local X = axle") carried by the wheel's baked rotation; plain X when that is identity
+      this.axle.push(new THREE.Vector3(1, 0, 0).applyQuaternion(node.quaternion).normalize());
+      this.pivots.push(pivot); this.spin.push(0);
+    }
+    this.wheelBase = this.pivots.map((p) => p.position.clone());
     this.wheelY = wheels.map(() => 0); this.camber = wheels.map(() => new THREE.Quaternion());
+  }
+  /** pivot rotation = camber (carve lean compensation) * spin about the true axle; nothing else ever touches the pivot's rotation */
+  private composePivot(i: number) {
+    this.pivots[i].quaternion.copy(this.camber[i]).multiply(_q3.setFromAxisAngle(this.axle[i], this.spin[i]));
   }
   /** Spin + lean (Godot _physics_process). */
   physics(dt: number) {
@@ -175,11 +192,13 @@ export class SkaterWheelDriver {
     const step = (fs / Math.max(this.wheelRadius, 0.01)) * dt;
     this.root.updateMatrixWorld(true);
     const rootX = _w.setFromMatrixColumn(this.root.matrixWorld, 0).normalize();
-    for (const w of this.wheels) {
+    for (let i = 0; i < this.wheels.length; i++) {
+      const w = this.wheels[i];
       const ax = _v.setFromMatrixColumn(w.node.matrixWorld, 0).normalize();
       // web root +X points left (Godot +X right) -> the Godot rotate_object_local(RIGHT, -step * sign) becomes +step * sign here
       const sign = ax.dot(rootX) >= 0 ? 1 : -1;
-      w.node.rotateX(step * sign);
+      this.spin[i] = THREE.MathUtils.euclideanModulo(this.spin[i] + step * sign, Math.PI * 2); // leftPivot.rotation += deltaRoll (angle kept, pivot rebuilt from it)
+      this.composePivot(i);
       this.spinAngle = THREE.MathUtils.euclideanModulo(this.spinAngle - step + Math.PI * 2, Math.PI * 4) - Math.PI * 2;
     }
     if (this.rollSource) { this.roll = this.rollSource(); }
@@ -229,9 +248,9 @@ export class SkaterWheelDriver {
     this.instance.position.copy(this.base).add(_v.set(0, rigY, 0).applyMatrix3(_m3));
     this.instance.updateMatrixWorld(true);
     for (let i = 0; i < this.wheels.length; i++) {
-      const w = this.wheels[i], att = w.node.parent!, y = wheelY ? wheelY[i] : 0;
+      const pv = this.pivots[i], att = pv.parent!, y = wheelY ? wheelY[i] : 0;
       _m3.setFromMatrix4(_m4.copy(att.matrixWorld).invert());
-      w.node.position.copy(this.wheelBase[i]).add(_v.set(0, y, 0).applyMatrix3(_m3));
+      pv.position.copy(this.wheelBase[i]).add(_v.set(0, y, 0).applyMatrix3(_m3));
     }
   }
   /** counter-rotate each wheel about the body's forward axis by the rig roll so the tire stays flat on the floor */
@@ -239,12 +258,11 @@ export class SkaterWheelDriver {
     this.root.updateMatrixWorld(true);
     const axisWorld = _w.set(Math.sin(this.body.heading), 0, Math.cos(this.body.heading));
     for (let i = 0; i < this.wheels.length; i++) {
-      const w = this.wheels[i], att = w.node.parent!;
+      const att = this.pivots[i].parent!;
       att.getWorldQuaternion(_q);
       const axisLocal = _v.copy(axisWorld).applyQuaternion(_q.invert()).normalize();
       const cNew = new THREE.Quaternion().setFromAxisAngle(axisLocal, -roll * WHEEL_DRIVER.camber_compensation);
-      w.node.quaternion.premultiply(_q2.copy(this.camber[i]).invert()).premultiply(cNew);
-      this.camber[i] = cNew;
+      this.camber[i] = cNew; this.composePivot(i);
     }
   }
   resetGroundLock() { this.rigY = 0; this.wheelY.fill(0); this.applyOffsets(0, null); this.applyCamber(0); this.rigCorrection = 0; this.wheelCorrection = 0; }
