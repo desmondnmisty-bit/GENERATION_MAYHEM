@@ -36,3 +36,9 @@
 /* touch: stick and punch/hop move out of the HUD's way (positions set by hud.js) */
 #tbtns{grid-template-columns:1fr 1fr!important;gap:10px!important}
 #tbtns button{width:68px!important;height:68px!important}
+#gmh-ringglow.surge{animation:gmhsurge .9s ease-out}
+#gmh-ringglow.on.surge{animation:gmhsurge .9s ease-out,gmhglow .55s .9s infinite alternate}
+@keyframes gmhsurge{0%{opacity:1;transform:scale(1.35);box-shadow:0 0 30px 12px rgba(255,90,40,1),inset 0 0 22px 6px rgba(255,220,80,.9)}100%{opacity:0;transform:scale(1)}}
+#gmh-surge{position:absolute;text-align:center;color:#ffe070;font-weight:900;-webkit-text-stroke:1px #ff3d1f;opacity:0;text-shadow:0 0 8px #ff3d1f,0 2px 0 #000,0 0 3px #000;pointer-events:none}
+#gmh-surge.pop{animation:gmhsurgepop 1.4s ease-out}
+@keyframes gmhsurgepop{0%{opacity:1;transform:translateY(8px) scale(1.6)}70%{opacity:1;transform:translateY(-4px) scale(1.1)}100%{opacity:0;transform:translateY(-14px)}}

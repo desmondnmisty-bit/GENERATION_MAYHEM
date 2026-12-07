@@ -73,6 +73,12 @@
     el.rcv = mk('canvas', 'gmh-rcv', root); el.rcv.width = imgs.radar.naturalWidth || 421; el.rcv.height = imgs.radar.naturalHeight || 418; rctx = el.rcv.getContext('2d');
     el.pcv = mk('canvas', 'gmh-pcv', root); el.pcv.width = GEO.panel.w; el.pcv.height = GEO.panel.h; pctx = el.pcv.getContext('2d');
     el.ringglow = mk('div', 'gmh-ringglow', root);
+    el.surge = mk('div', 'gmh-surge', root);
+    window.addEventListener('gm-chaos-surge', function (ev) {   // 12-07: daughters taking damage pump the chaos ring
+      var d = ev.detail || {};
+      el.ringglow.classList.remove('surge'); void el.ringglow.offsetWidth; el.ringglow.classList.add('surge');
+      if (d.amt > 0) { el.surge.textContent = '+' + d.amt; el.surge.classList.remove('pop'); void el.surge.offsetWidth; el.surge.classList.add('pop'); }
+    });
     el.kailee = mk('div', 'gmh-kailee', root); el.kailee.innerHTML = '<span id="gmh-ks">KAILEE</span><div class="kb"><div class="kf" id="gmh-kf"></div></div>';
     ['slingshot', 'scream', 'drift', 'brake', 'pause', 'volume'].forEach(function (n) {
       var b = mk('div', 'gmh-b-' + n, root, 'gmh-btn'); var im = imgs['btn_' + n].cloneNode(); im.draggable = false; b.appendChild(im);
@@ -121,6 +127,7 @@
     var pk = panelW / GEO.panel.w, rg = GEO.ring, ringR = (rg.r1 + 6) * S * pk;
     var gx = panelL + rg.cx * S * pk, gy = panelT + rg.cy * S * pk;
     el.ringglow.style.cssText += ';left:' + Math.round(gx - ringR) + 'px;top:' + Math.round(gy - ringR) + 'px;width:' + Math.round(ringR * 2) + 'px;height:' + Math.round(ringR * 2) + 'px';
+    el.surge.style.cssText += ';left:' + Math.round(gx - ringR) + 'px;top:' + Math.round(gy - ringR * 2.1) + 'px;width:' + Math.round(ringR * 2) + 'px;font-size:' + Math.round(Math.max(22, ringR * 1.1)) + 'px';
     // buttons
     gap = Math.max(3, tile * 0.04);
     var order = portrait ? ['slingshot', 'scream', 'drift', 'brake', 'pause', 'volume'] : ['slingshot', 'scream', 'drift', 'brake', 'pause', 'volume'];
@@ -196,6 +203,7 @@
       if (isBoss) { dot(p, 8.5, '#ff7a1a', '#fff'); } else { dot(p, 5, '#ffe14a'); }
     }
     var k = g.kailee; if (k) dot(pt(k.pos.x, k.pos.z), 5, '#35f2ff');
+    (g.allies || []).forEach(function (al) { if (!al.downed) dot(pt(al.a.pos.x, al.a.pos.z), 5, al.key === 'payton' ? '#b07cff' : '#2dff9e'); });
     // gate / exit marker while extraction is open is left to the game's own banner
   }
 
