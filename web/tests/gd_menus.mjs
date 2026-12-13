@@ -1,4 +1,4 @@
-// Godot menus on the web: ColdOpen (v003 movie, SKIP >>), StartMenu (PLAY / CONTINUE / HOW TO PLAY / SETTINGS / CREDITS / QUIT),
+// Godot menus on the web: ColdOpen (v004_nocrawl movie, SKIP >>), StartMenu (PLAY / CONTINUE / HOW TO PLAY / SETTINGS / CREDITS / QUIT),
 // HOW TO PLAY first-run, CREDITS, ControlsRemapOverlay (rebind, Esc cancel, RESET ALL, persistence), Dockyard pause CONTROLS.
 // Shots at 1920x1080 match tools/godot_ui_shots.sh. usage: node tests/gd_menus.mjs <url> <shotdir>
 import puppeteer from 'puppeteer-core';
@@ -30,7 +30,7 @@ const want = (k) => !ONLY.length || ONLY.includes(k);
 await page.goto(URL, { waitUntil: 'load', timeout: 120000 }); await ev(() => localStorage.clear());
 await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
 const co = await ev(() => { const w = document.getElementById('cold-open'); const v = w?.querySelector('video'); return { present: !!w, src: v?.getAttribute('src') ?? '', fit: v ? getComputedStyle(v).objectFit : '', skip: !!w?.querySelector('[data-n="Btn_SKIP__>>"]') }; });
-check('cold open: v003 cutjails/crate/survive movie, full screen, SKIP >>', co.present && co.src.endsWith('GM_ColdOpen_Full_v003_nocrawl_cutjails_crate_survive.mp4') && co.fit === 'fill' && co.skip, JSON.stringify(co));
+check('cold open: v004_nocrawl Dad-runs-off movie, full screen, SKIP >>', co.present && co.src.endsWith('GM_ColdOpen_Full_v004_nocrawl.mp4') && co.fit === 'fill' && co.skip, JSON.stringify(co));
 await page.waitForFunction(() => { const v = document.querySelector('#cold-open video'); return v && v.currentTime > 2; }, { timeout: 60000 }).catch(() => {});
 const vt = await ev(() => { const v = document.querySelector('#cold-open video'); return v ? { t: v.currentTime, d: v.duration, w: v.videoWidth } : null; });
 check('cold open movie plays (26.2 s, 1920 wide)', vt && vt.t > 1 && Math.abs(vt.d - 26.2) < 0.3 && vt.w === 1920, JSON.stringify(vt));

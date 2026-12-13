@@ -1,4 +1,4 @@
-// COLD OPEN. BAKE-ONLY 1030: gm_cold_open.mp4 has captions + title sting burned in -> no HUD subtitle/title over video, no JSON needed.
+// COLD OPEN. Misty 12-13: the Dad-runs-off cut GM_ColdOpen_Full_v004_nocrawl.mp4 (38.5 s) everywhere; the Dad-dies gm_cold_open cut is retired. BAKE-ONLY 1030: the movie has captions + title sting burned in -> no HUD subtitle/title over video, no JSON needed.
 // Natural end: fade -> LoadScene (no duplicate Tag card). SKIP/Esc/Backspace/Tab/Start early -> Tag() tagline -> StartMenu. Stills beats = fallback if video missing/fails.
 // Stills fallback: Click/Space/Enter = next, auto-advance on timer.
 // Real art: drop sprites into Assets/Resources/Intro/<slot>.png (Texture Type = Sprite) OR assign in the Inspector 'art' array.
@@ -27,11 +27,12 @@ namespace GenerationMayhem.UI
         Image _art, _fade, _bolt, _tint; Text _title, _caption, _ph; RectTransform _stage; GameObject _skip;
         bool _next, _done;
 
-        // --- VIDEO COLD OPEN (1029): Resources/Intro/gm_cold_open.mp4 + gm_cold_open_dialogue.json. Falls back to stills beats if either is missing.
+        // --- VIDEO COLD OPEN (Misty 12-13): Resources/Intro/GM_ColdOpen_Full_v004_nocrawl.mp4 (Dad runs off). Falls back to stills beats if either is missing.
         [System.Serializable] public class DialogueLine { public string id, frame, speaker, line; public float durationSec; }
         [System.Serializable] class DialogueWrap { public DialogueLine[] items; }
-        public VideoClip videoClip;                // optional override; else Resources.Load("Intro/gm_cold_open")
-        public TextAsset dialogueJson;             // optional override; else Resources.Load("Intro/gm_cold_open_dialogue")
+        public const string MovieResource = "Intro/GM_ColdOpen_Full_v004_nocrawl";
+        public VideoClip videoClip;                // optional override; else Resources.Load(MovieResource)
+        public TextAsset dialogueJson;             // unused: captions are baked into the v004 movie
         VideoPlayer _vp; RenderTexture _rt; RawImage _video; bool _videoEnded;
 
         static DialogueLine[] ParseDialogue(TextAsset ta)
@@ -64,7 +65,7 @@ namespace GenerationMayhem.UI
             GMUIKit.Button(skipR, "SKIP >>", GMUIKit.Pink, Skip); _skip = skipR.gameObject; _skip.SetActive(false);
 
             _fade = GMUIKit.Panel(c, "Fade", Color.black, Vector2.zero, Vector2.one); _fade.raycastTarget = false;
-            var clip = videoClip ? videoClip : Resources.Load<VideoClip>("Intro/gm_cold_open");
+            var clip = videoClip ? videoClip : Resources.Load<VideoClip>(MovieResource);
             if (clip) StartCoroutine(RunVideo(clip)); // Misty 1105: movie only — no pre-roll cards
             else { Debug.Log("[Intro] video missing -> skip to next (no still/caption pre-roll)"); StartCoroutine(SkipToNext()); }
         }

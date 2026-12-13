@@ -380,6 +380,13 @@ export class HyperdriveHUD {
     if (w) { this.setBar(this.windowFill, b.windowLeft / Math.max(0.01, b.windowTotal)); this.windowLabel.textContent = b.phase === Phase.LAST_STAND ? 'LAST STAND — SLINGSHOT HIM!' : `SHATTER WINDOW  ${b.windowLeft.toFixed(1)}s`; }
   }
   dispose() { this.layer.dispose(); }
+  /** Dock Contracts layout: the level strip, MOM'S FRENZY strip and Slither bar move out of the Dock Contracts art */
+  applyDockContractsLayout(left: number, belowPanel: number, belowTitle: number) {
+    const fr = this.layer.root.querySelector<HTMLElement>('[data-n="Frenzy"]');
+    if (fr) Object.assign(fr.style, { left: left + 'px', top: belowPanel + 'px', right: 'auto', bottom: 'auto', width: '404px', height: '28px' });
+    Object.assign(this.level.parentElement!.style, { left: left + 'px', top: belowPanel + 34 + 'px', right: 'auto', bottom: 'auto', width: '684px', height: '32px' });
+    Object.assign(this.bossGroup.style, { top: belowTitle + 'px', bottom: 'auto', height: '126px' });
+  }
 }
 
 // ---------------------------------------------------------------- RoundUpgradeOverlay (CanvasLayer 250, PROCESS_MODE_ALWAYS)

@@ -10,6 +10,7 @@ import { TraversalCameraRig } from './camera';
 import { IronRoseBrute, AllyAI, AllyRole } from './ai';
 import { Fx, MomsChaosMeter, ShatterSlingshot, TrickChaosGain, SlingshotFinisher, MedPickup, SharedFallRecovery, MatchDirector, MatchState, wireChaosHooks } from './match';
 import { MatchHUD } from './hud';
+import { DockContractsKit, DockContractsHUD } from './dockcontracts';
 import { AudioManager } from './audio';
 import { GodotLook } from './look';
 import { Layer, Focus, setFont, full, panel, rect, label, button, vbox, PINK, CYAN, TOXIC } from './ui';
@@ -39,6 +40,7 @@ export class GdGame {
   vixen!: SkatePawn; allies: AllyAI[] = []; brutes: IronRoseBrute[] = []; vipers: PinkViper[] = []; slither: SlitherBoss | null = null; visuals: Visual[] = [];
   level: LevelId = 'dockyard'; trickScore: HyperdriveTrickScore | null = null; hdHud: HyperdriveHUD | null = null; victory: VictoryController | null = null;
   overlay: RoundUpgradeOverlay | null = null; applier: UpgradeApplier | null = null; private lookDirty = true;
+  dcKit: DockContractsKit | null = null; dcHud: DockContractsHUD | null = null;
   chaos!: MomsChaosMeter; stub!: ShatterSlingshot; trickGain!: TrickChaosGain; finisher!: SlingshotFinisher; director!: MatchDirector; recovery!: SharedFallRecovery; hud!: MatchHUD;
   meds: MedPickup[] = []; medMat = new THREE.MeshStandardMaterial({ color: gcol(0.1, 1, 0.3), roughness: 0.4, metalness: 0, emissive: gcol(0.1, 1, 0.3), emissiveIntensity: 1.5 });
   paused = false; private acc = 0; private pauseEl: HTMLDivElement | null = null; private pauseLayer: Layer | null = null; ready = false; frames = 0; physTicks = 0;
@@ -81,12 +83,12 @@ export class GdGame {
     this.familyHealth(v, 'Vixen'); v.teleport(w.pos('Match_Fighters/Vixen'), w.yawOf('Match_Fighters/Vixen'));
     this.rig.target = v.traversal;
     const roles: [string, AllyRole][] = [['Kailee', AllyRole.KAILEE], ['Brianna', AllyRole.BRIANNA], ['Payton', AllyRole.PAYTON]];
-    this.allies = roles.map(([name, role]) => { const a = new AllyAI(this.ctx, this.fx, dir, role, name); this.familyHealth(a, name); a.teleport(w.pos('Match_Fighters/' + name), w.yawOf('Match_Fighters/' + name)); return a; });
+    this.allies = roles.map(([name, role]) => { const a = new AllyAI(this.ctx, this.fx, dir, role, name); this.familyHealth(a, name); a.teleport(w.pos('Match_Fighters/' + name), w.yawOf('Match_Fighters/' + name)); const fo = w.data.nodes.find((n) => n.p === 'Match_Fighters/' + name)?.v?.follow_offset; if (Array.isArray(fo) && fo.length === 3) a.followOffset.set(Number(fo[0]), Number(fo[1]), Number(fo[2])); return a; });
     Registry.fighters.length = 0; Registry.fighters.push(v, ...this.allies);
     Registry.breakables.length = 0; Registry.breakables.push(...(w.breakables as any));
     // Systems/MatchSystems + Systems/Match
     this.chaos = new MomsChaosMeter(); wireChaosHooks(this.chaos);
-    this.stub = new ShatterSlingshot(this.chaos); this.trickGain = new TrickChaosGain(this.stub, this.chaos);
+    this.stub = new ShatterSlingshot(this.chaos); this.chaos.stub = this.stub; this.chaos.isDaughter = (h) => h.body instanceof AllyAI; this.trickGain = new TrickChaosGain(this.stub, this.chaos);
     v.combat.synergy = this.stub;
     for (const a of this.allies) a.resolveRefs(v, this.stub);
     this.director = new MatchDirector(v, this.allies[0], this.allies[1], this.allies[2]);
@@ -141,6 +143,9 @@ export class GdGame {
     if (this.slither) { const b = this.slither; const { root, lean } = makeRoot(b.name); this.scene.add(root); const vis: Visual = { f: b, root, lean, rig: null, anim: null, specials: null }; this.visuals.push(vis); const h = await hangFitted('hyperdrive/vipers/GM_Slither_Parts.glb', b.modelHeight, b, lean); vis.rig = h; b.meshRoot = h.model; this.lookDirty = true; }
     await Promise.all(this.vipers.map((x) => this.viperVisual(x)));
     this.hdHud = this.trickScore ? new HyperdriveHUD(this.container, this.slither, this.trickScore, this.chaos) : null;
+    // Systems/DockContractsKit + Systems/DockContractsHUD (Oct 30 Dock Contracts additions)
+    this.dcKit = new DockContractsKit(this.scene, this.fx, v, this.chaos, this.stub, this.director, this.allies); this.dcKit.cam = this.rig.cam;
+    this.dcHud = new DockContractsHUD(this.container, this.dcKit, v, this.chaos, this.allies, this.hud, (m) => this.audio.setMuted(m)); this.dcHud.hyperdriveHud = this.hdHud; this.dcHud.layout();
     this.applier = new UpgradeApplier(v, this.allies);
     this.overlay = new RoundUpgradeOverlay(this.container, this.director, MatchState.WON, (p) => this.setTreePaused(p));
     this.audio.enterArena(LEVELS[this.level].arena, v);
@@ -203,7 +208,7 @@ export class GdGame {
   async reload(level: LevelId = this.level) {
     const sameLevel = level === this.level; this.level = level;
     this.fightToken++; clearTimeout(this.overTimer); this.ready = false;
-    this.audio.exitArena(); this.hud?.dispose(); this.hdHud?.dispose(); this.hdHud = null; this.overlay?.dispose(); this.overlay = null; this.applier?.dispose(); this.applier = null; this.director?.dispose(); this.rig?.dispose?.();
+    this.audio.exitArena(); this.dcHud?.dispose(); this.dcHud = null; this.dcKit?.dispose(); this.dcKit = null; this.chaos?.dispose(); Projectile.live.clear(); this.hud?.dispose(); this.hdHud?.dispose(); this.hdHud = null; this.overlay?.dispose(); this.overlay = null; this.applier?.dispose(); this.applier = null; this.director?.dispose(); this.rig?.dispose?.();
     for (const m of Registry.mists.slice()) (m as any).free?.(); Registry.mists.length = 0;
     this.vipers = []; this.slither = null; this.setTreePaused(false);
     for (const vis of this.visuals) vis.root.removeFromParent();
@@ -243,6 +248,7 @@ export class GdGame {
     const v = this.vixen;
     if (v.processing) { v.physics(dt); v.traversal.physics(dt); v.combat.physics(); }
     for (const a of this.allies) if (a.processing) a.physics(dt);
+    this.dcKit?.physics(dt);
     for (const b of this.brutes) if (b.processing) b.physics(dt);
     for (const x of this.vipers) if (x.processing) x.physics(dt);
     if (this.slither?.processing) this.slither.physics(dt);
@@ -286,6 +292,7 @@ export class GdGame {
     }
     if (this.camOverride) { this.camOverride(this.rig.cam); this.rig.cam.updateMatrixWorld(); }
     this.hud.process(realDt, this.rig.cam, innerWidth, innerHeight);
+    this.dcHud?.process(this.rig.cam, this.paused ? 0 : realDt);
     if (!this.paused) this.hdHud?.process();
     this.overlay?.process();
     if (this.lookDirty) { this.lookDirty = false; this.look.prep(this.scene); }
@@ -321,7 +328,7 @@ export class GdGame {
   }
   dispose() {
     this.fightToken++; clearTimeout(this.overTimer);
-    this.ready = false; this.audio.exitArena(); this.hud?.dispose(); this.hdHud?.dispose(); this.overlay?.dispose(); this.applier?.dispose(); this.director?.dispose(); Registry.mists.length = 0; if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose();
+    this.ready = false; this.audio.exitArena(); this.dcHud?.dispose(); this.dcKit?.dispose(); this.hud?.dispose(); this.hdHud?.dispose(); this.overlay?.dispose(); this.applier?.dispose(); this.director?.dispose(); Registry.mists.length = 0; if (this.pauseEl) Focus.pop(this.pauseEl); this.pauseLayer?.dispose();
     SignalBus.clear(); Timers.clear(); Tasks.clear(); Registry.fighters.length = 0; this.look?.dispose();
   }
 

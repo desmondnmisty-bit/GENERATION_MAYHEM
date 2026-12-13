@@ -266,7 +266,7 @@ function frame() {
     else slowSecs = 0;
   }
 }
-// Boot: cold open (v003 cutjails / crate / survive, the movie Godot ships) while the Dockyard loads, then the Dockyard.
+// Boot: cold open (the Dad-runs-off v004_nocrawl cut, the movie Godot ships) while the Dockyard loads, then the Dockyard.
 // The legacy web Game (current Hyperdrive) boots after the Dockyard so it doesn't slow the first level.
 const params = new URLSearchParams(location.search);
 const bootLevel: 'dockyard' | 'hyperdrive' = params.get('level') === 'hyperdrive' ? 'hyperdrive' : 'dockyard';

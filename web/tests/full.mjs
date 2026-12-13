@@ -1,4 +1,4 @@
-// Full headless flow test for the Godot-parity web build (src/gd): cold open (v003 movie, SKIP) -> Dockyard (no title screen),
+// Full headless flow test for the Godot-parity web build (src/gd): cold open (v004_nocrawl movie, SKIP) -> Dockyard (no title screen),
 // skate / tricks / combat / block / lock-on / brutes, pause menu, lose -> RETRY, pause LEVEL: HYPERDRIVE (GdGame level 'hyperdrive'),
 // LEVEL: DOCKYARD, QUIT TO MENU -> Godot StartMenu -> PLAY. Usage: node tests/full.mjs [url] [shotsDir|noshots]
 import puppeteer from 'puppeteer-core';
@@ -24,7 +24,7 @@ const vis = (sel) => ev((sel) => { const e = document.querySelector(sel); return
 await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
 // --- cold open (scripts/ui/cold_open.gd): v003 movie, SKIP >> bottom-right, Esc/Backspace/Tab/Start skip, a click does not
 const co = await ev(() => { const w = document.getElementById('cold-open'); const v = w && w.querySelector('video'); const sk = w && w.querySelector('[data-n="Btn_SKIP__>>"]'); return { present: !!w, src: v ? v.getAttribute('src') : '', z: w ? getComputedStyle(w.parentElement).zIndex : '', skip: !!sk }; });
-check('cold-open overlay shows first (v003 movie, z 9999, SKIP >>)', co.present && co.src.endsWith('GM_ColdOpen_Full_v003_nocrawl_cutjails_crate_survive.mp4') && co.z === '9999' && co.skip, JSON.stringify(co));
+check('cold-open overlay shows first (v004_nocrawl movie, z 9999, SKIP >>)', co.present && co.src.endsWith('GM_ColdOpen_Full_v004_nocrawl.mp4') && co.z === '9999' && co.skip, JSON.stringify(co));
 await shot('01_cold_open.png');
 await page.mouse.click(640, 360); await sleep(400);
 check('a click does not skip the cold open (as in Godot)', await ev(() => !!document.getElementById('cold-open')));

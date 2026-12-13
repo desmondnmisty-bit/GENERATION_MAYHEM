@@ -12,7 +12,7 @@ import { loadFonts, tinted, setFont } from './ui';
 const UI = 'gd/ui/';
 const css = (r: number, g: number, b: number, a = 1) => `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${a})`;
 const KAILEE_BLUE = [0.15, 0.45, 1], VIXEN_RED = [0.9, 0.12, 0.12], BRIANNA = [0.02, 0.45, 0.25], PAYTON = [1, 0.85, 0.1], CHAOS = [1, 0.35, 0.75], SYN = [0.2, 0.9, 1], SHATTER_ORANGE = [1, 0.45, 0.05];
-const HELP = '<b>CONTROLS</b>  (H hides this · Esc / Start: pause + rebind)<br>WASD / left stick: skate     Left Shift / RT: jump+fast gear     Space / A (hold): brake     J / LT: air trick<br>K / LMB / X: light (Jab › Cross › Kick)<br>L / RMB / Y: heavy (Elbow › Heavy Kick)   in the air: Ramp Slam<br>E / B: Check (shove, revives family)<br>Q / LB (hold): block     Tab / MMB / RB: lock-on<br>F or Y key (pad: hold LB + Y): SHATTER-SLINGSHOT when Mom\'s Chaos is FULL<br>R: restart the fight<br>Iron Rose Syndicate Brutes. Stay with your family.';
+const HELP = '<b>CONTROLS</b>  (H hides this · Esc / Start: pause + rebind)<br>WASD / left stick: skate     Left Shift / RT: jump+fast gear     Space / A (hold): brake     J / LT: air trick<br>K / LMB / X: light (Jab › Cross › Kick)<br>L / RMB / Y: heavy (Elbow › Heavy Kick)   in the air: Ramp Slam<br>E / B: Check (shove, revives family)<br>G / L3: SONIC SCREAM (whirlwind lane-clear, 1.5 s cooldown)<br>Q / LB (hold): block     Tab / MMB / RB: lock-on<br>F or Y key (pad: hold LB + Y): SHATTER-SLINGSHOT when Mom\'s Chaos is FULL<br>R: restart the fight<br>Iron Rose Syndicate Brutes. Stay with your family.';
 
 export class MatchHUD {
   root: HTMLDivElement; private els: Record<string, HTMLElement> = {}; showHelp = true; endShown = false; specialUntil = 0;
@@ -100,6 +100,19 @@ export class MatchHUD {
   }
   private speakerColor(s: string) { return s === 'Vixen' ? [1, 0.35, 0.35] : s === 'Kailee' ? [0.4, 0.65, 1] : s === 'Brianna' ? [0.2, 0.8, 0.5] : s === 'Payton' ? PAYTON : [0.85, 0.85, 0.85]; }
   special(text: string, c: THREE.Color) { const e = this.els.special; e.textContent = text; const s = c.clone().convertLinearToSRGB(); e.style.color = css(s.r, s.g, s.b); this.specialUntil = GameFlow.now + 1.6; e.style.transition = 'none'; e.style.transform = 'scale(1.3)'; requestAnimationFrame(() => { e.style.transition = 'transform 0.18s cubic-bezier(.34,1.56,.64,1)'; e.style.transform = 'scale(1)'; }); }
+  /** Dock Contracts HUD takes over the Vixen / ally cards, the slingshot plate and the chaos bar (synergy stays) */
+  applyDockContractsSkin() {
+    for (const n of ['Player', 'Ally_KAILEE', 'Ally_BRIANNA', 'Ally_PAYTON', 'Slingshot']) { const c = this.root.querySelector<HTMLElement>(':scope > [data-n="' + n + '"]'); if (c) c.style.display = 'none'; }
+    const E = this.els; if (E.chaosLabel.parentElement) E.chaosLabel.parentElement.style.display = 'none';
+    const chaosBox = E.chaosFill.parentElement?.parentElement; if (chaosBox) chaosBox.style.display = 'none';
+    this.showHelp = false;
+  }
+  /** hud.js moves the wave / hostiles line to the top-left corner above the Vixen panel */
+  placeWaveCount(left: number, top: number, w: number, h: number) {
+    const cnt = this.els.count.parentElement; if (!cnt) return;
+    Object.assign(cnt.style, { left: left + 'px', top: top + 'px', bottom: 'auto', width: w + 'px', height: h + 'px' });
+    this.els.count.style.justifyContent = 'flex-start'; this.els.count.style.textAlign = 'left';
+  }
   layout(w: number, h: number) { const s = Math.min(w / 1920, h / 1080); this.root.style.width = w / s + 'px'; this.root.style.height = h / s + 'px'; this.root.style.transform = `scale(${s})`; }
   process(dt: number, cam: THREE.PerspectiveCamera, vw: number, vh: number) {
     const E = this.els;
