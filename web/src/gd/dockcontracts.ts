@@ -46,6 +46,8 @@ export class DockContractsKit {
   private comboT = 0; private aura = new THREE.Group(); private auraMats: THREE.MeshBasicMaterial[] = []; private pinkRing!: THREE.Mesh; private cyanRing!: THREE.Mesh;
   private motes: Motes[] = []; private auraT = 0; private whirls: Whirl[] = []; private whirlGeo: THREE.BufferGeometry | null = null; private offs: (() => void)[] = [];
   cam: THREE.PerspectiveCamera | null = null;
+  /** debug: ally callouts (signature names) with GameFlow.now */
+  log: [string, number][] = [];
 
   constructor(public scene: THREE.Object3D, public fx: Fx, public vixen: SkatePawn, public chaos: MomsChaosMeter, public stub: ShatterSlingshot, public director: MatchDirector, public allies: AllyAI[]) {
     this.offs.push(
@@ -53,6 +55,7 @@ export class DockContractsKit {
       SignalBus.on('fighter_died', (h: Health) => { if (h.team !== Team.FAMILY) { this.kos++; this.rescore(); } }),
       SignalBus.on('grunt_out_of_match', () => { this.splashKos++; this.rescore(); }),
       SignalBus.on('chaos_surge', (_a: number, who: Fighter | null) => this.onChaosSurge(who)),
+      SignalBus.on('ally_callout', (t: string) => { if (!t.endsWith(' ROUNDS')) { this.log.push([t, GameFlow.now]); if (this.log.length > 200) this.log.shift(); } }),
     );
     stub.onLaunchAccepted.push(() => SignalBus.emit('sfx_slot', 'sling_snap', 1, 1));
     vixen.combat.onAttackLanded.push((_n: string, hits: number) => { if (hits > 0) SignalBus.emit('sfx_slot', 'punch_hit', 0.8, 1); });

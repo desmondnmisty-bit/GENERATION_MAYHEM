@@ -189,12 +189,31 @@ namespace GenerationMayhem.Match
             _endPanel.SetActive(false);
         }
 
+        /// <summary>Dock Contracts HUD takes over the Vixen / ally cards, the slingshot plate and the chaos bar (synergy stays).</summary>
+        public void ApplyDockContractsSkin()
+        {
+            foreach (var n in new[] { "Player", "Ally_KAILEE", "Ally_BRIANNA", "Ally_JESSICA", "Ally_PAYTON", "Slingshot" })
+            { var c = _root != null ? _root.Find(n) : null; if (c != null) c.gameObject.SetActive(false); }
+            var meters = _root != null ? _root.Find("Meters") : null;
+            if (meters != null) foreach (var n2 in new[] { "ChaosLabel", "Chaos" }) { var c2 = meters.Find(n2); if (c2 != null) c2.gameObject.SetActive(false); }
+            _showHelp = false;
+        }
+
+        /// <summary>hud.js moves the wave / hostiles line to the top-left corner above the Vixen panel.</summary>
+        public void PlaceWaveCount(Vector2 topLeft, Vector2 size)
+        {
+            if (_vipers == null) return;
+            var rt = _vipers.rectTransform; rt.anchorMin = rt.anchorMax = new Vector2(0, 1); rt.pivot = new Vector2(0, 1);
+            rt.anchoredPosition = new Vector2(topLeft.x, -topLeft.y); rt.sizeDelta = size; _vipers.alignment = TextAnchor.MiddleLeft;
+        }
+
         const string HelpText =
             "<b>CONTROLS</b>  (H hides this)\n" +
             "WASD / left stick: skate     Left Shift: jump     Space: brake     J: air trick\n" +
             "K / LMB / X: light (Jab › Cross › Kick)\n" +
             "L / RMB / Y: heavy (Elbow › Heavy Kick)   in the air: Ramp Slam\n" +
             "E / B: Check (shove, revives family, breaks Viper-Lock)\n" +
+            "G / L3: SONIC SCREAM (whirlwind lane-clear, 1.5 s cooldown)\n" +
             "Q / LB (hold): block     Tab / MMB / RB: lock-on\n" +
             "F or Y key (pad: hold LB + Y): SHATTER-SLINGSHOT when Mom's Chaos is FULL\n" +
             "Shove Slither into the oil, bait crane drops, then Slingshot him.\n" +

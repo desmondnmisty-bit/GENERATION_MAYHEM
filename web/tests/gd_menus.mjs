@@ -33,7 +33,7 @@ const co = await ev(() => { const w = document.getElementById('cold-open'); cons
 check('cold open: v004_nocrawl Dad-runs-off movie, full screen, SKIP >>', co.present && co.src.endsWith('GM_ColdOpen_Full_v004_nocrawl.mp4') && co.fit === 'fill' && co.skip, JSON.stringify(co));
 await page.waitForFunction(() => { const v = document.querySelector('#cold-open video'); return v && v.currentTime > 2; }, { timeout: 60000 }).catch(() => {});
 const vt = await ev(() => { const v = document.querySelector('#cold-open video'); return v ? { t: v.currentTime, d: v.duration, w: v.videoWidth } : null; });
-check('cold open movie plays (26.2 s, 1920 wide)', vt && vt.t > 1 && Math.abs(vt.d - 26.2) < 0.3 && vt.w === 1920, JSON.stringify(vt));
+check('cold open movie plays (v004_nocrawl 38.5 s, 1920 wide)', vt && vt.t > 1 && Math.abs(vt.d - 38.5) < 0.3 && vt.w === 1920, JSON.stringify(vt));
 await fontsReady(); await shot('web_cold_open');
 await page.mouse.click(400, 400); await sleep(300);
 check('a click does not skip the movie (Godot: menu_confirm / click only advance fallback stills)', await ev(() => !!document.getElementById('cold-open')));
@@ -56,7 +56,7 @@ await shot('web_pause');
 await page.keyboard.press('Enter'); await sleep(400);
 check('Enter opens CONTROLS — PLAYER 1', await vis(q('ControlsRemap')) && (await ev(() => document.querySelector('[data-n="ControlsRemap"] [data-n="H"]').innerText)) === 'CONTROLS — PLAYER 1');
 const rows = await ev(() => [...document.querySelectorAll('[data-n="ControlsRemap"] .vbox > .hbox')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()));
-check('30 rows (15 actions x KB+M / PAD) with Godot names', rows.length === 30 && rows[0] === 'MOVE UP [KB+M] W' && rows[1] === 'MOVE UP [PAD] LEFT STICK UP' && rows[12] === 'JUMP / FAST GEAR [KB+M] SHIFT' && rows[15] === 'TRICK [PAD] LT / L2' && rows[29] === 'PAUSE [PAD] START', JSON.stringify([rows[0], rows[1], rows[12], rows[15], rows[29]]));
+check('32 rows (16 actions incl. SONIC SCREAM x KB+M / PAD) with Godot names', rows.length === 32 && rows[0] === 'MOVE UP [KB+M] W' && rows[1] === 'MOVE UP [PAD] LEFT STICK UP' && rows[12] === 'JUMP / FAST GEAR [KB+M] SHIFT' && rows[15] === 'TRICK [PAD] LT / L2' && rows[31] === 'PAUSE [PAD] START' && rows.includes('SONIC SCREAM [KB+M] G'), JSON.stringify([rows[0], rows[1], rows[12], rows[15], rows[31], rows.filter(r => r.startsWith('SONIC'))]));
 await shot('web_pause_controls');
 await page.keyboard.press('Escape'); await sleep(300);
 check('Esc closes the overlay but the pause menu stays (handled)', !(await vis(q('ControlsRemap'))) && await ev(() => window.__gmd.state().paused));

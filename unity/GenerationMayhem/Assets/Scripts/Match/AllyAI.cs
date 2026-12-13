@@ -61,6 +61,7 @@ namespace GenerationMayhem.Match
             if (leader != null) _leaderHp = leader.GetComponent<Health>();
             if (role == AllyRole.Kailee && _stub != null) _stub.onShatterWindowOpen.AddListener(OnShatterWindowOpen);
             _nextFinisher = Time.time + 12f;
+            _nextSignature = Time.time + (role == AllyRole.Payton ? areaClearFirstDelay : chestBusterFirstDelay);
             switch (role)
             {
                 case AllyRole.Kailee: range = 1.8f; damage = 14f; cooldown = 0.75f; break;      // flaming wrist-blade
@@ -88,6 +89,7 @@ namespace GenerationMayhem.Match
             _agent.speed = speed * MistCloud.SlowFactorAt(transform.position, true);
 
             if (role == AllyRole.Kailee && KaileeDuties()) return;
+            if (TrySignature()) return;
             if (TryFinisher()) return;
 
             var target = PickTarget();
@@ -308,6 +310,201 @@ namespace GenerationMayhem.Match
             }
             yield return new WaitForSeconds(0.8f);
             if (burst) MatchDirector.Say("Payton", "Fog's gone. You're welcome.");
+            _busy = false;
+        }
+
+
+        // ---------------- Dock Contracts signatures (Oct 30 build, Misty 12-13; mirrors Godot ally_ai.gd) ----------------
+        [Header("Dock Contracts Signature")]
+        public bool signatureEnabled = true;
+        [Tooltip("The ally only fires a signature while she is this close to Vixen.")] public float signatureLeash = 22f;
+        public Color paytonColor = new Color(0.604f, 0.298f, 1f), paytonTextColor = new Color(0.753f, 0.545f, 1f);
+        public Color briannaColor = new Color(0.122f, 0.82f, 0.541f), briannaTextColor = new Color(0.176f, 1f, 0.62f);
+        [Header("Payton AREA CLEAR")]
+        public float areaClearFirstDelay = 5f, areaClearCooldown = 11f, areaClearCooldownJitter = 3f, areaClearTriggerRange = 15f, areaClearSpinSeconds = 0.55f, areaClearFireSeconds = 3.2f;
+        public int areaClearRounds = 400;
+        public float areaClearRoundDamage = 2.5f, areaClearSweep = 0.5f, areaClearSweepRate = 2.3f, areaClearPulseSeconds = 0.4f, areaClearPulseDamage = 6f, areaClearPulseRange = 16f, areaClearPulseDot = 0.75f;
+        public float areaClearBoomDamage = 14f, areaClearBoomRadius = 6f, areaClearBoomAhead = 6f;
+        [Header("Brianna CHEST BUSTER")]
+        public float chestBusterFirstDelay = 4f, chestBusterCooldown = 10f, chestBusterCooldownJitter = 3f, chestBusterTriggerRange = 7f, chestBusterRideSpeed = 15f, chestBusterRideMax = 1.6f;
+        public float chestBusterContact = 1.7f, chestBusterContactDamage = 8f, chestBusterOverSeconds = 0.35f, chestBusterPowInterval = 0.3f, chestBusterPowDamage = 12f, chestBusterFinalPowDamage = 24f;
+        public float chestBusterSmirkSeconds = 0.75f, chestBusterAwaySeconds = 0.8f, chestBusterAwaySpeed = 11f;
+        float _nextSignature;
+
+        static float YawOf(Vector3 d) => Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+        float Yaw { get => transform.eulerAngles.y; set => transform.rotation = Quaternion.Euler(0f, value, 0f); }
+        void AgentMove(Vector3 delta) { if (AgentReady) _agent.Move(delta); }
+
+        bool TrySignature()
+        {
+            if (!signatureEnabled || role == AllyRole.Kailee || Time.time < _nextSignature || leader == null) return false;
+            if (Flat(leader.position) > signatureLeash) return false;
+            var target = PickTarget();
+            if (target == null) return false;
+            float d = Flat(target.transform.position);
+            if (role == AllyRole.Payton) { if (d >= areaClearTriggerRange) return false; StartCoroutine(AreaClear(target)); }
+            else { if (d >= chestBusterTriggerRange) return false; StartCoroutine(ChestBuster(target)); }
+            return true;
+        }
+
+        List<Health> HostileFighters()
+        {
+            var o = new List<Health>();
+            foreach (var h in Health.All) if (h != null && h.team != Team.Family && h.IsAlive && h.Identity != null) o.Add(h);
+            return o;
+        }
+
+        float SigHit(Health h, float amount, string kind, Vector3 dir, float force, float up, float stun)
+        {
+            var d = DamageInfo.Make(amount, gameObject, kind);
+            d.knockDir = CombatQuery.Flat(dir).normalized; d.knockForce = force; d.knockUp = up; d.stun = stun; d.aiFinisher = true;
+            return h.TakeDamage(d);
+        }
+
+        /// <summary>Payton: skate up beside Mom, spin the four shoulder Gatlings for 0.55 s, then sweep 400 rounds over 3.2 s.</summary>
+        IEnumerator AreaClear(Health first)
+        {
+            _busy = true; _nextSignature = Time.time + areaClearCooldown + Random.value * areaClearCooldownJitter; Stop();
+            DockContractsKit.Callout("PAYTON — AREA CLEAR", "4 SHOULDER GATLINGS · 400 ROUNDS", paytonTextColor, 1.4f);
+            DockContractsKit.Shake(0.3f, 0.3f);
+            DockContractsKit.PulseRing(transform.position + Vector3.up * 0.05f, 0.8f, 12f, paytonColor, 0.6f);
+            DockContractsKit.PlaySlot("payton_gatling_spinup", 0.8f);
+            float side = Mathf.Abs(followOffset.x) > 0.01f ? Mathf.Sign(followOffset.x) : 1f;
+            var tgt = first; float baseYaw = YawOf(CombatQuery.Flat(tgt.transform.position - transform.position));
+            float total = areaClearSpinSeconds + areaClearFireSeconds, t = 0f, pulse = 0f, nextCount = 0f; int fired = 0, booms = 0; bool firing = false;
+            while (t < total && isActiveAndEnabled && Hp.IsAlive)
+            {
+                float dt = Time.deltaTime; t += dt;
+                if (tgt == null || !tgt.IsAlive) tgt = CombatQuery.NearestEnemy(Team.Family, transform.position, 18f);
+                if (tgt != null) baseYaw = Mathf.LerpAngle(baseYaw, YawOf(CombatQuery.Flat(tgt.transform.position - transform.position)), Mathf.Min(1f, dt * 2f));
+                float el = t - areaClearSpinSeconds;
+                if (el < 0f)
+                {
+                    Vector3 lf = CombatQuery.Flat(leader.forward).normalized, lr = new Vector3(lf.z, 0f, -lf.x);
+                    Vector3 goal = leader.position + lf * 2.6f + lr * side * 3.4f * 0.85f;
+                    Vector3 toGoal = CombatQuery.Flat(goal - transform.position); float gd = toGoal.magnitude;
+                    if (gd > 0.4f) AgentMove(toGoal / gd * Mathf.Min(16f, gd * 4f) * dt);
+                    Yaw = Mathf.LerpAngle(Yaw, baseYaw, Mathf.Min(1f, dt * 14f));
+                    yield return null; continue;
+                }
+                if (!firing)
+                {
+                    firing = true; DockContractsKit.PlaySlotLoop("payton_gatling_loop", areaClearFireSeconds, 0.9f);
+                    if (_anim != null && _anim.Has("Gatling_AreaClear")) _anim.Play("Gatling_AreaClear", areaClearFireSeconds);
+                }
+                Yaw = Mathf.LerpAngle(Yaw, baseYaw + Mathf.Sin(el * areaClearSweepRate) * areaClearSweep * Mathf.Rad2Deg, Mathf.Min(1f, dt * 14f));
+                Vector3 dir = transform.forward, right = transform.right;
+                int want = Mathf.Min(areaClearRounds, Mathf.FloorToInt(el / areaClearFireSeconds * areaClearRounds));
+                while (fired < want)
+                {
+                    fired++; int gun = fired % 4; float gunSide = gun < 2 ? -1f : 1f, gunUp = gun % 2 == 0 ? 2.05f : 1.75f;
+                    Vector3 from = transform.position + Vector3.up * gunUp + right * gunSide * 0.45f + dir * 0.3f;
+                    Vector3 shot = Quaternion.AngleAxis(Random.Range(-0.07f, 0.07f) * Mathf.Rad2Deg, Vector3.up) * dir;
+                    if (fired % 3 == 0) GatlingRound(from, shot);
+                    if (fired % 2 == 0) DockContractsKit.Tracer(from, from + shot * Random.Range(14f, 22f), new Color(1f, 0.85f, 0.3f), 0.06f);
+                    if (fired % 4 == 0) FxUtil.Sphere(transform.position + shot * Random.Range(6f, 15f) + Vector3.up * 0.1f, 0.35f, new Color(0.75f, 0.7f, 0.62f, 0.6f), 0.25f, 0f, true);
+                }
+                if (t >= nextCount) { nextCount = t + 0.1f; DockContractsKit.Callout((areaClearRounds - fired) + " ROUNDS", "PAYTON · AREA CLEAR", paytonTextColor, 0.6f); }
+                pulse += dt;
+                if (pulse >= areaClearPulseSeconds)
+                {
+                    pulse -= areaClearPulseSeconds; DockContractsKit.Shake(0.12f, 0.12f);
+                    foreach (var h in HostileFighters())
+                    {
+                        Vector3 to = CombatQuery.Flat(h.transform.position - transform.position); float dist = to.magnitude;
+                        if (dist < areaClearPulseRange && dist > 0.01f && Vector3.Dot(to, dir) / dist > areaClearPulseDot) SigHit(h, areaClearPulseDamage, "area_clear", to, 5f, 0f, 0.45f);
+                    }
+                }
+                if ((booms == 0 && el > areaClearFireSeconds * 0.5f) || (booms == 1 && el > areaClearFireSeconds - 0.15f))
+                {
+                    booms++; AreaClearBoom(transform.position + dir * areaClearBoomAhead);
+                    if (booms == 2) DockContractsKit.Callout("AREA CLEARED", "PAYTON · 400 ROUNDS", paytonTextColor, 1.2f);
+                }
+                yield return null;
+            }
+            _busy = false;
+        }
+
+        void GatlingRound(Vector3 from, Vector3 dir)
+        {
+            Health best = null; float bestAlong = 30f;
+            foreach (var h in HostileFighters())
+            {
+                Vector3 to = CombatQuery.Flat(h.transform.position - from); float along = Vector3.Dot(to, dir);
+                if (along <= 0f || along >= bestAlong) continue;
+                if ((to - dir * along).magnitude < 0.6f) { best = h; bestAlong = along; }
+            }
+            if (best != null) SigHit(best, areaClearRoundDamage, "area_clear_round", dir, 0.5f, 0f, 0f);
+        }
+
+        void AreaClearBoom(Vector3 at)
+        {
+            DockContractsKit.Shake(0.55f, 0.3f);
+            DockContractsKit.PulseRing(at + Vector3.up * 0.05f, 1f, 16f, paytonColor, 0.5f);
+            DockContractsKit.PulseRing(at + Vector3.up * 0.07f, 0.6f, 9f, Color.white, 0.35f);
+            FxUtil.Sphere(at + Vector3.up * 0.8f, 3f, new Color(0.85f, 0.7f, 1f, 0.7f), 0.25f, 3f, true);
+            foreach (var h in HostileFighters())
+            {
+                Vector3 to = CombatQuery.Flat(h.transform.position - at);
+                if (to.magnitude < areaClearBoomRadius) SigHit(h, areaClearBoomDamage, "area_clear_boom", to.sqrMagnitude > 0.001f ? to : transform.forward, 10f, 3f, 0.9f);
+            }
+        }
+
+        /// <summary>Brianna: ride in at 15 m/s, three POWs (the third heavy), smirk, ride away.</summary>
+        IEnumerator ChestBuster(Health target)
+        {
+            _busy = true; _nextSignature = Time.time + chestBusterCooldown + Random.value * chestBusterCooldownJitter; Stop();
+            DockContractsKit.Callout("BRIANNA — CHEST BUSTER", "POW POW POW", briannaTextColor, 3f);
+            DockContractsKit.Shake(0.2f, 0.2f);
+            DockContractsKit.PulseRing(transform.position + Vector3.up * 0.05f, 0.6f, 7f, briannaColor, 0.45f);
+            float t = 0f; bool contact = false; int frame = 0;
+            while (t < chestBusterRideMax && isActiveAndEnabled && Hp.IsAlive && target.IsAlive)
+            {
+                float dt = Time.deltaTime; t += dt; frame++;
+                Vector3 to = CombatQuery.Flat(target.transform.position - transform.position); float d = to.magnitude;
+                if (d < chestBusterContact) { contact = true; break; }
+                Yaw = YawOf(to); AgentMove(to / Mathf.Max(d, 0.001f) * chestBusterRideSpeed * dt);
+                if (frame % 3 == 0) FxUtil.Sphere(transform.position + Vector3.up * 0.3f, 0.3f, new Color(briannaColor.r, briannaColor.g, briannaColor.b, 0.7f), 0.4f, 2f, true);
+                yield return null;
+            }
+            if (contact && target.IsAlive)
+            {
+                DockContractsKit.PlaySlot("brianna_pow", 1f);
+                SigHit(target, chestBusterContactDamage, "chest_buster", transform.forward, 0f, 3.5f, 3f);
+                yield return new WaitForSeconds(chestBusterOverSeconds);
+                if (_anim != null && _anim.Has("Chest_Buster")) _anim.Play("Chest_Buster", chestBusterPowInterval * 3f + 0.2f);
+                for (int i = 0; i < 3; i++)
+                {
+                    if (!isActiveAndEnabled || !Hp.IsAlive) break;
+                    bool heavy = i == 2;
+                    if (_anim != null && !_anim.Has("Chest_Buster")) _anim.Play(i % 2 == 0 ? "Attack_Punch_R" : "Attack_Punch_L", chestBusterPowInterval);
+                    DockContractsKit.PlaySlot("brianna_pow", 1f, heavy ? 0.85f : 1f);
+                    if (target.IsAlive)
+                    {
+                        Face(target.transform.position); Vector3 at = target.transform.position;
+                        SigHit(target, heavy ? chestBusterFinalPowDamage : chestBusterPowDamage, "chest_buster", transform.forward, heavy ? 8f : 1f, heavy ? 3f : 0f, heavy ? 1.2f : 0.6f);
+                        DockContractsKit.PulseRing(at + Vector3.up * 1.1f, 0.4f, heavy ? 3f : 1.8f, briannaColor, 0.3f);
+                        FxUtil.Sphere(at + Vector3.up * 1.1f, heavy ? 1.4f : 0.8f, new Color(0.75f, 1f, 0.88f, 0.8f), 0.15f, 3f, true);
+                        DockContractsKit.Text3D(at + Vector3.up * (2.4f + i * 0.25f), "POW", briannaTextColor, 0.6f, heavy ? 96 : 72);
+                    }
+                    DockContractsKit.HitStop(heavy ? 0.06f : 0.03f); DockContractsKit.Shake(heavy ? 0.45f : 0.25f, 0.2f);
+                    yield return new WaitForSeconds(chestBusterPowInterval);
+                }
+                if (isActiveAndEnabled && Hp.IsAlive)
+                {
+                    if (_anim != null && _anim.Has("Taunt")) _anim.Play("Taunt", chestBusterSmirkSeconds);
+                    yield return new WaitForSeconds(chestBusterSmirkSeconds);
+                }
+            }
+            Vector3 f = transform.forward; float awaySide = Random.value < 0.5f ? -1f : 1f;
+            Vector3 away = (new Vector3(f.z, 0f, -f.x) * awaySide + f * 0.4f).normalized;
+            t = 0f;
+            while (t < chestBusterAwaySeconds && isActiveAndEnabled && Hp.IsAlive)
+            {
+                float dt2 = Time.deltaTime; t += dt2;
+                Yaw = Mathf.LerpAngle(Yaw, YawOf(away), Mathf.Min(1f, dt2 * 10f)); AgentMove(away * chestBusterAwaySpeed * dt2);
+                yield return null;
+            }
             _busy = false;
         }
 

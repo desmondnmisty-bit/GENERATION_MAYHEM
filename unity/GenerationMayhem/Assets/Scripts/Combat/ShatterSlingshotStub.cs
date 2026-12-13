@@ -64,7 +64,7 @@ namespace GenerationMayhem.Combat
         {
             // Stub input: Y / F when synergy full (matches §7 control notes).
             if (!IsPlanting && !IsShatterWindowOpen && CanPlantNow &&
-                (Input.GetKeyDown(KeyCode.Y) || Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.JoystickButton3) && Input.GetKey(KeyCode.JoystickButton4)))
+                (GenerationMayhem.Match.DockContractsInput.Pressed("shatter_slingshot") || Input.GetKeyDown(KeyCode.Y) || Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.JoystickButton3) && Input.GetKey(KeyCode.JoystickButton4)))
             {
                 BeginPlant();
             }

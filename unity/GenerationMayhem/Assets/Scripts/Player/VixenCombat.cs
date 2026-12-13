@@ -63,6 +63,8 @@ namespace GenerationMayhem.Player
         [Range(0f, 1f)] public float checkReviveFraction = 0.5f;
 
         public Health LockTarget { get; private set; }
+        /// <summary>Dock Contracts: (attack name, hits) after every strike resolves (punch_hit sound slot).</summary>
+        public event System.Action<string, int> AttackLanded;
         public bool IsBlocking { get; private set; }
         public bool IsAttacking => Time.time < _busyUntil;
         public string LastAttackName { get; private set; } = "";
@@ -185,6 +187,7 @@ namespace GenerationMayhem.Player
                 if (_synergy != null) _synergy.ContributeSynergyOnHitOrAssist();
                 if (_pendingAerial) TraversalEvents.RaiseAerialStrike(gameObject, h.gameObject);
             }
+            AttackLanded?.Invoke(a.name, _hits.Count);
         }
 
         // ---- Check: shove + Check-revive + break Viper-Lock ----

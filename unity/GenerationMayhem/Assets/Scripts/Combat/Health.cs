@@ -96,8 +96,9 @@ namespace GenerationMayhem.Combat
             LastHitAmount = amount; LastHitTime = Time.time;
 
             // Mom's Chaos: one team meter, filled mainly by Kailee taking hits (design answer Oct 12).
-            if (team == Team.Family && amount > 0f && MomsChaosMeter.Instance != null)
-                MomsChaosMeter.Instance.ReportDamage(IsKailee, amount);
+            // Dock Contracts (Misty 12-13): reports the HP actually removed; daughters surge the meter.
+            if (team == Team.Family && applied > 0f && MomsChaosMeter.Instance != null)
+                MomsChaosMeter.Instance.ReportDamage(this, applied);
 
             onDamaged?.Invoke(d, applied);
             CombatEvents.RaiseDamaged(this, d, applied);

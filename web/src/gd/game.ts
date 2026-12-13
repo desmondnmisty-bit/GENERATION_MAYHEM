@@ -344,6 +344,7 @@ export class GdGame {
         slither: g.slither ? { pos: g.slither.pos.toArray(), hp: g.slither.health.current, phase: g.slither.phase, move: g.slither.currentMove, window: g.slither.windowLeft, visible: g.slither.visible } : null,
         tricks: g.trickScore?.total ?? 0, overlay: g.overlay?.isOpen() ?? false, picks: Loadout.totalPicks,
         cam: { pos: g.rig.cam.position.toArray(), fov: g.rig.cam.fov, clip: g.rig.clipDist }, chaos: g.chaos.current, synergy: g.stub.synergyNormalized(), gate: g.finisher.gateReason,
+        dc: g.dcKit ? { score: g.dcKit.score, combo: g.dcKit.combo, maxCombo: g.dcKit.maxCombo, screams: g.dcKit.screams, screamCd: g.dcKit.screamCd, aura: g.dcKit.auraK, log: g.dcKit.log.slice() } : null,
         faded: g.world.dithers.filter((d: any) => d.amount > 0.01).length, music: g.audio.musicState, sfx: g.audio.played.slice(-20) }),
       step: (n: number, render = true) => g.step(n, render),
       park: () => { for (const f of [...g.allies, ...g.brutes]) { f.processing = false; f.pos.set(200, -50, 200); } },

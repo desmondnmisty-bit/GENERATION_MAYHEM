@@ -9,6 +9,17 @@ namespace GenerationMayhem.Match
     public class Projectile : MonoBehaviour
     {
         Vector3 _from, _to; Transform _follow; float _dur, _t, _apex; Action<Vector3> _onImpact;
+        /// <summary>Live shots so the SONIC SCREAM can swat enemy shots (Godot group "projectiles").</summary>
+        public static readonly System.Collections.Generic.List<Projectile> Live = new System.Collections.Generic.List<Projectile>();
+        void OnEnable() { Live.Add(this); }
+        void OnDisable() { Live.Remove(this); }
+        /// <summary>True when the shot is homing on a family fighter (an enemy shot the SONIC SCREAM can swat away).</summary>
+        public bool IsHostileShot()
+        {
+            if (_follow == null || !_follow.gameObject.activeInHierarchy) return false;
+            var h = _follow.GetComponentInParent<GenerationMayhem.Combat.Health>();
+            return h != null && h.team == GenerationMayhem.Combat.Team.Family;
+        }
 
         public static Projectile Fire(Vector3 from, Vector3 to, Transform follow, float speed, float apex, Color color, float size, Action<Vector3> onImpact)
         {

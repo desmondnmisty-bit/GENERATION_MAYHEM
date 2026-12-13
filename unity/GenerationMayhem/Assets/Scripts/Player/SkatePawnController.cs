@@ -34,6 +34,14 @@ namespace GenerationMayhem.Player
         [Tooltip("Optional visual lean root (mesh). Falls back to this transform.")]
         [SerializeField] Transform leanRoot;
 
+        [Header("Dock Contracts physics (Misty 12-13)")]
+        [Tooltip("On = Godot / web split-vector skate model with SkaterStats.tres numbers (W/S throttle, A/D steer, Space brake, C / R3 drift-whip, wall bounce + whip slam). Off = the old camera-relative stub.")]
+        [SerializeField] bool dockContractsPhysics = true;
+        [SerializeField] DockContractsSkaterStats dockContractsStats = new DockContractsSkaterStats();
+        readonly DockContractsSkate _dcSkate = new DockContractsSkate();
+        readonly System.Collections.Generic.List<Vector3> _wallNormals = new System.Collections.Generic.List<Vector3>();
+        public DockContractsSkate DockContractsSkate => _dcSkate;
+
         CharacterController _cc;
         Vector3 _velocity;
         float _verticalSpeed;
@@ -82,6 +90,58 @@ namespace GenerationMayhem.Player
             _cc = GetComponent<CharacterController>();
             if (leanRoot == null)
                 leanRoot = transform;
+            _dcSkate.st = dockContractsStats;
+            _dcSkate.Reset();
+            _dcSkate.Bounced = (ns, slam) => GenerationMayhem.Match.DockContractsKit.Shake(dockContractsStats.bounceShakeStrength * Mathf.Clamp(ns / dockContractsStats.maxForwardSpeed, 0.3f, 1.5f), dockContractsStats.bounceShakeSeconds);
+            _dcSkate.Slammed = impact =>
+            {
+                GenerationMayhem.Match.DockContractsKit.HitStop(dockContractsStats.whipSlamHitStop);
+                GenerationMayhem.Match.DockContractsKit.Shake(dockContractsStats.whipSlamShakeStrength, dockContractsStats.whipSlamShakeSeconds);
+            };
+        }
+
+        void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (Mathf.Abs(hit.normal.y) < 0.5f) _wallNormals.Add(hit.normal);   // walls only, floors / ramps don't bounce
+        }
+
+        /// <summary>Dock Contracts split-vector tick (Godot _physics_split_vector). Skaters glide: there is no walk state.</summary>
+        void UpdateDockContracts(float dt)
+        {
+            var st = dockContractsStats;
+            bool locked = SteeringLocked || InputLocked;
+            var inp = new DockContractsSkateInput
+            {
+                throttle = locked ? 0f : DockContractsSkate.Deadzone(Mathf.Clamp(Input.GetAxisRaw("Vertical"), -1f, 1f), st.stickDeadzone),
+                steer = locked ? 0f : DockContractsSkate.Deadzone(Mathf.Clamp(Input.GetAxisRaw("Horizontal"), -1f, 1f), st.stickDeadzone),
+                brakeHeld = !InputLocked && (Input.GetKey(KeyCode.Space) || GenerationMayhem.Match.DockContractsInput.Held("brake")),
+                driftHeld = !InputLocked && (Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.JoystickButton9) || GenerationMayhem.Match.DockContractsInput.Held("drift")),
+                sprint = Sprinting,
+            };
+            float yaw = transform.eulerAngles.y;
+            Vector3 planar = PlanarVelocity;
+            Vector3 pre = _dcSkate.PreStep(dt, inp, ref yaw, ref planar, _grounded, ExternalControl, UpgradeSpeedScale, SpeedMultiplier, TractionMultiplier);
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (_grounded && _verticalSpeed > 0.01f) _grounded = false;
+            if (_grounded) _verticalSpeed = groundedStick;   // floor snap (SkaterStats.floor_snap is the Godot snap length; CharacterController sticks via a small down speed)
+            else _verticalSpeed -= st.gravity * dt;
+            _velocity = new Vector3(planar.x, _verticalSpeed, planar.z);
+            _wallNormals.Clear();
+            CollisionFlags flags = _cc.Move(_velocity * dt);
+            if ((flags & CollisionFlags.Below) != 0) { _grounded = true; _verticalSpeed = groundedStick; }
+            if ((flags & CollisionFlags.Sides) != 0)
+            {
+                // slide result = what the controller actually moved; a hard enough hit bounces instead
+                Vector3 slid = PlanarVelocity;
+                if (!_dcSkate.PostStep(dt, pre, _wallNormals, yaw, ref slid))
+                {
+                    Vector3 n = Vector3.zero; foreach (var w in _wallNormals) n += new Vector3(w.x, 0f, w.z);
+                    if (n.sqrMagnitude > 0.0001f) { n.Normalize(); float into = Vector3.Dot(slid, n); if (into < 0f) slid -= n * into; }
+                }
+                _velocity.x = slid.x; _velocity.z = slid.z;
+            }
+            else { Vector3 none = PlanarVelocity; _dcSkate.PostStep(dt, pre, _wallNormals, yaw, ref none); }
+            ApplyLeanVisual(inp.steer * (_dcSkate.IsDrifting ? st.driftLeanMultiplier : 1f), dt);
         }
 
         void Update()
@@ -90,6 +150,7 @@ namespace GenerationMayhem.Player
                 return;
             float dt = Time.deltaTime;
             ProbeGround();
+            if (dockContractsPhysics) { UpdateDockContracts(dt); return; }
 
             Vector2 input = (SteeringLocked || InputLocked) ? Vector2.zero : ReadMoveInput();
             Vector3 wish = CameraRelativeWish(input);
@@ -156,7 +217,7 @@ namespace GenerationMayhem.Player
             else
             {
                 // Coast / brake feel — Space = hard brake stub.
-                float decel = (!InputLocked && Input.GetKey(KeyCode.Space)) ? brakeDecel : coastDecel;
+                float decel = (!InputLocked && (Input.GetKey(KeyCode.Space) || GenerationMayhem.Match.DockContractsInput.Held("brake"))) ? brakeDecel : coastDecel;
                 planar = Vector3.MoveTowards(planar, Vector3.zero, decel * TractionMultiplier * dt);
             }
 

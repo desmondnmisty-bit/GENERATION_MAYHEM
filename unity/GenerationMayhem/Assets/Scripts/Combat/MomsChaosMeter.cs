@@ -18,10 +18,16 @@ namespace GenerationMayhem.Combat
         public static MomsChaosMeter Instance { get; private set; }
 
         [SerializeField, Range(0f, 1f)] float current;
-        [Tooltip("Normalized gain per 1 damage unit Kailee takes (placeholder: 300 dmg ≈ full).")]
-        [SerializeField] float kaileeHitGainPerDamage = 1f / 220f; // placeholder: Kailee HP 300, ~220 damage taken ≈ full
-        [Tooltip("Normalized gain per 1 damage unit any OTHER family fighter takes.")]
+        [Tooltip("Normalized gain per 1 damage Vixen (Mom) takes.")]
         [SerializeField] float otherFamilyHitGainPerDamage = 1f / 1500f;
+        [Header("Dock Contracts Surge (Oct 30 build, Misty 12-13)")]
+        [Tooltip("Every point of damage a daughter (Kailee, Brianna, Payton) takes adds 1.6 of 100.")]
+        [SerializeField] float daughterHitGainPerDamage = 1.6f / 100f;
+        [Tooltip("A daughter going down adds 20 of 100.")]
+        [SerializeField] float daughterDownGain = 20f / 100f;
+
+        /// <summary>Dock Contracts chaos surge (amount, the daughter who was hit) for the HUD flash / camera shake.</summary>
+        public static event System.Action<float, Transform> Surge;
 
         public ChaosChangedEvent onChanged = new ChaosChangedEvent();
         public UnityEvent onFull = new UnityEvent();
@@ -35,16 +41,32 @@ namespace GenerationMayhem.Combat
             Instance = this;
         }
 
+        void OnEnable() { CombatEvents.Downed += OnDowned; }
+        void OnDisable() { CombatEvents.Downed -= OnDowned; }
         void OnDestroy() { if (Instance == this) Instance = null; }
+
+        public static bool IsDaughter(Health h) => h != null && h.team == Team.Family && h.GetComponent<GenerationMayhem.Match.AllyAI>() != null;
+
+        void OnDowned(Health h) { if (IsDaughter(h)) DoSurge(daughterDownGain, h.transform); }
+
+        /// <summary>Dock Contracts ignores chaos while the slingshot is being planted or the shatter window is open.</summary>
+        public void DoSurge(float amount, Transform who)
+        {
+            var stub = FindFirstObjectByType<ShatterSlingshotStub>();
+            if (amount <= 0f || (stub != null && (stub.IsPlanting || stub.IsShatterWindowOpen))) return;
+            Add(amount);
+            Surge?.Invoke(amount, who);
+        }
 
         // Health.TakeDamage is the ONE reporter (combat hits AND hazard damage such as the Phase 3 oil DoT),
         // so the meter no longer listens to TraversalEvents.HazardDamage itself (that would double-count).
 
         /// <summary>Call from the damage system whenever a family fighter takes damage.</summary>
-        public void ReportDamage(bool victimIsKailee, float damage)
+        public void ReportDamage(Health victim, float damage)
         {
-            if (damage <= 0f) return;
-            Add(damage * (victimIsKailee ? kaileeHitGainPerDamage : otherFamilyHitGainPerDamage));
+            if (damage <= 0f || victim == null) return;
+            if (IsDaughter(victim)) DoSurge(damage * daughterHitGainPerDamage, victim.transform);
+            else Add(damage * otherFamilyHitGainPerDamage);
         }
 
         /// <summary>Raw normalized add (TrickChaosGain uses this after its own cap).</summary>
