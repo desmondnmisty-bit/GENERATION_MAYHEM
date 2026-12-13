@@ -2,7 +2,7 @@
 // (scripts/match/projectile.gd). The NavigationAgent3D is NavMesh.findPath + the same desired distances (path 0.5,
 // target 0.2); NavigationLink3D traversal (ramp / gap arcs, rail rides) matches _traverse.
 import * as THREE from 'three';
-import { Fighter, GameFlow, SignalBus, Timers, Tasks, CombatQuery, DamageInfo, Team, Role, Health, flat, yawFor, wrapf, clamp, moveToward, smoothstep, gcol, mistSlowAt, type WorldLike } from './core';
+import { Fighter, GameFlow, SignalBus, Timers, Tasks, CombatQuery, DamageInfo, Team, Role, Health, flat, yawFor, rightOfYaw, wrapf, clamp, moveToward, smoothstep, gcol, mistSlowAt, type WorldLike } from './core';
 import { NavMesh, NAV_LAYER, LinkKind, type PathPoint, type NavLink } from './nav';
 import { nodeRef, type GdWorld } from './world';
 import type { Fx } from './match';
@@ -131,17 +131,24 @@ export class IronRoseBrute extends NavFighter {
 
 // ---------------------------------------------------------------- Projectile
 export class Projectile {
+  /** live shots (Godot group "projectiles") so the SONIC SCREAM can swat enemy shots */
+  static live = new Set<Projectile>();
   t = 0; dur: number; mesh: THREE.Mesh; done = false;
   constructor(public fx: Fx, public from: THREE.Vector3, public to: THREE.Vector3, public follow: Fighter | null, speed: number, public apex: number, color: THREE.Color, size: number, public onImpact: (p: THREE.Vector3) => void) {
     SignalBus.emit('sfx', 'pistol', 1); SignalBus.emit('sfx', 'casing', 0.5);
     this.mesh = new THREE.Mesh(fx.sphereGeo, fx.mat(color, 2.5)); this.mesh.scale.setScalar(size); this.mesh.position.copy(from); fx.scene.add(this.mesh);
     this.dur = Math.max(0.08, from.distanceTo(to) / Math.max(1, speed));
+    Projectile.live.add(this);
     fx.processList.push((dt) => this.process(dt));
   }
+  /** homing on a family fighter: an enemy shot */
+  isHostileShot() { return !!this.follow && this.follow.inTree && this.follow.isFamily(); }
+  free() { this.done = true; Projectile.live.delete(this); this.mesh.removeFromParent(); }
   process(dt: number) {
+    if (this.done) return false;
     if (this.follow && this.follow.inTree && this.follow.visible) this.to = this.follow.pos.clone().add(new THREE.Vector3(0, 1, 0));
     this.t += dt; const u = clamp(this.t / this.dur, 0, 1); const p = this.from.clone().lerp(this.to, u); p.y += 4 * this.apex * u * (1 - u); this.mesh.position.copy(p);
-    if (u >= 1) { this.onImpact(this.to.clone()); this.mesh.removeFromParent(); return false; }
+    if (u >= 1) { this.onImpact(this.to.clone()); this.free(); return false; }
     return true;
   }
 }
@@ -153,11 +160,20 @@ export class AllyAI extends NavFighter {
   attackRange = 1.8; damage = 14; cooldown = 0.8; finisherCooldown = 14; blitzCost = 35; overwatchCost = 30; volleyCost = 40; stub: Stub | null = null;
   slideCooldown = 7; slideJitter = 2; slideDuration = 0.6; slideSpeed = 15; slideHit1 = 22; slideHit2 = 18; slideHit1At = 0.2; slideHit2At = 0.36; slideTrigger = 2.4; slideDuck = -0.55; slideHitstop = 0.07;
   bladeCore = gcol(0.16, 0.48, 1);
+  // Dock Contracts signatures (ally_ai.gd @export_group "Dock Contracts Signature")
+  signatureEnabled = true; signatureLeash = 22;
+  paytonColor = gcol(0.604, 0.298, 1); paytonText: [number, number, number] = [0.753, 0.545, 1]; briannaColor = gcol(0.122, 0.82, 0.541); briannaText: [number, number, number] = [0.176, 1, 0.62];
+  areaClearFirstDelay = 5; areaClearCooldown = 11; areaClearJitter = 3; areaClearTrigger = 15; areaClearSpin = 0.55; areaClearFire = 3.2; areaClearRounds = 400; areaClearRoundDamage = 2.5;
+  areaClearSweep = 0.5; areaClearSweepRate = 2.3; areaClearPulseSeconds = 0.4; areaClearPulseDamage = 6; areaClearPulseRange = 16; areaClearPulseDot = 0.75; areaClearBoomDamage = 14; areaClearBoomRadius = 6; areaClearBoomAhead = 6;
+  chestFirstDelay = 4; chestCooldown = 10; chestJitter = 3; chestTrigger = 7; chestRideSpeed = 15; chestRideMax = 1.6; chestContact = 1.7; chestContactDamage = 8; chestOver = 0.35;
+  chestPowInterval = 0.3; chestPowDamage = 12; chestFinalPow = 24; chestSmirk = 0.75; chestAway = 0.8; chestAwaySpeed = 11;
+  nextSignature = 0;
   scripted = false; status = ''; nextAttack = 0; nextFinisher = 0; nextPath = 0; nextSlide = 0; reviveTimer = 0; busy = false; combo = 0;
   visualRoot: THREE.Object3D | null = null; onAttacked: ((k: string) => void)[] = []; onFinisher: ((n: string) => void)[] = [];
   constructor(world: any, fx: Fx, public director: Director, role: AllyRole, name: string) {
     super(world, Role.ALLY, fx); this.allyRole = role; this.name = name; this.isKailee = role === AllyRole.KAILEE;
     this.nextFinisher = GameFlow.now + 12; this.nextSlide = GameFlow.now + this.slideCooldown;
+    this.nextSignature = GameFlow.now + (role === AllyRole.PAYTON ? this.areaClearFirstDelay : this.chestFirstDelay);
     if (role === AllyRole.KAILEE) { this.attackRange = 1.8; this.damage = 14; this.cooldown = 0.75; }
     else if (role === AllyRole.BRIANNA) { this.attackRange = 11; this.damage = 12; this.cooldown = 1.1; }
     else { this.attackRange = 12; this.damage = 15; this.cooldown = 1.6; }
@@ -177,6 +193,7 @@ export class AllyAI extends NavFighter {
     if (this.busy || this.inKnockback || this.isStunned() || !this.agentReady()) return;
     this.mistScale = mistSlowAt(this.pos, true);
     if (this.allyRole === AllyRole.KAILEE && this.kaileeDuties(dt)) return;
+    if (this.trySignature()) return;
     if (this.tryFinisher()) return;
     const t = this.pickTarget(); if (t) { this.engage(t, dt); return; }
     this.follow();
@@ -287,6 +304,123 @@ export class AllyAI extends NavFighter {
     };
     shot(0);
   }
+  // ---------------- Dock Contracts signatures (Oct 30 build) ----------------
+  private trySignature() {
+    if (!this.signatureEnabled || this.allyRole === AllyRole.KAILEE || GameFlow.now < this.nextSignature || !this.leader) return false;
+    if (this.flatDist(this.leader.pos) > this.signatureLeash) return false;
+    const target = this.pickTarget(); if (!target) return false;
+    const d = this.flatDist(target.body.pos);
+    if (this.allyRole === AllyRole.PAYTON) { if (d >= this.areaClearTrigger) return false; this.areaClear(target); }
+    else { if (d >= this.chestTrigger) return false; this.chestBuster(target); }
+    return true;
+  }
+  private hostileFighters() { return CombatQuery.allHealth().filter((h) => h.team !== Team.FAMILY && h.isAlive()); }
+  private sigHit(h: Health, amount: number, kind: string, dir: THREE.Vector3, force: number, up: number, stun: number) {
+    const d = DamageInfo.make(amount, this, kind); d.knockDir.copy(flat(dir.clone()).normalize()); d.knockForce = force; d.knockUp = up; d.stun = stun; d.aiFinisher = true; return h.takeDamage(d);
+  }
+  private nearestHostile(range: number) { let best: Health | null = null, bd = range; for (const h of this.hostileFighters()) { const d = this.pos.distanceTo(h.body.pos); if (d < bd) { bd = d; best = h; } } return best; }
+  /** Payton: skate up beside Mom, spin the four shoulder Gatlings for 0.55 s, then sweep 400 rounds over 3.2 s */
+  private areaClear(first: Health) {
+    this.busy = true; this.nextSignature = GameFlow.now + this.areaClearCooldown + Math.random() * this.areaClearJitter; this.stopAgent();
+    this.finisher('AREA CLEAR'); SignalBus.emit('ally_callout', 'PAYTON — AREA CLEAR', '4 SHOULDER GATLINGS · 400 ROUNDS', this.paytonText, 1.4);
+    SignalBus.emit('camera_amplify', -5, 1.3); SignalBus.emit('camera_shake', 0.3, 0.3);
+    this.fx.pulseRing(this.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), 0.8, 12, this.paytonColor, 0.6);
+    SignalBus.emit('sfx_slot', 'payton_gatling_spinup', 0.8, 1);
+    const side = Math.abs(this.followOffset.x) > 0.01 ? Math.sign(this.followOffset.x) : 1;
+    let tgt: Health | null = first; let baseYaw = yawFor(flat(first.body.pos.clone().sub(this.pos)).normalize());
+    const total = this.areaClearSpin + this.areaClearFire; let t = 0, fired = 0, booms = 0, pulse = 0, nextCount = 0, firing = false;
+    Tasks.physics((dt) => {
+      if (!(t < total && this.inTree && this.health.isAlive())) { this.busy = false; return false; }
+      t += dt;
+      if (!tgt || !tgt.isAlive()) tgt = this.nearestHostile(18);
+      if (tgt) baseYaw = lerpAngle(baseYaw, yawFor(flat(tgt.body.pos.clone().sub(this.pos)).normalize()), Math.min(1, dt * 2));
+      const el = t - this.areaClearSpin;
+      if (el < 0) {
+        const lf = this.leader!.forward(), lr = new THREE.Vector3(-lf.z, 0, lf.x);
+        const goal = this.leader!.pos.clone().addScaledVector(lf, 2.6).addScaledVector(lr, side * 3.4 * 0.85);
+        const toGoal = flat(goal.sub(this.pos)); const gd = toGoal.length();
+        if (gd > 0.4) this.agentMove(toGoal.multiplyScalar(Math.min(16, gd * 4) * dt / gd));
+        this.yaw = lerpAngle(this.yaw, baseYaw, Math.min(1, dt * 14)); return true;
+      }
+      if (!firing) { firing = true; SignalBus.emit('sfx_slot_loop', 'payton_gatling_loop', this.areaClearFire, 0.9); if (this.animator?.hasState('Gatling_AreaClear')) this.animator.play('Gatling_AreaClear', this.areaClearFire); }
+      this.yaw = lerpAngle(this.yaw, baseYaw + Math.sin(el * this.areaClearSweepRate) * this.areaClearSweep, Math.min(1, dt * 14));
+      const dir = this.forward(), right = rightOfYaw(this.yaw);
+      const want = Math.min(this.areaClearRounds, Math.floor((el / this.areaClearFire) * this.areaClearRounds));
+      while (fired < want) {
+        fired++; const gun = fired % 4, gunSide = gun < 2 ? -1 : 1, gunUp = gun % 2 === 0 ? 2.05 : 1.75;
+        const from = this.pos.clone().add(new THREE.Vector3(0, gunUp, 0)).addScaledVector(right, gunSide * 0.45).addScaledVector(dir, 0.3);
+        const shot = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() * 2 - 1) * 0.07);
+        if (fired % 3 === 0) this.gatlingRound(from, shot);
+        if (fired % 2 === 0) this.fx.tracer(from, from.clone().addScaledVector(shot, 14 + Math.random() * 8), gcol(1, 0.85, 0.3), 0.06);
+        if (fired % 4 === 0) this.fx.sphere(this.pos.clone().addScaledVector(shot, 6 + Math.random() * 9).add(new THREE.Vector3(0, 0.1, 0)), 0.35, gcol(0.75, 0.7, 0.62), 0.25, 0, true, null, 0.6);
+      }
+      if (t >= nextCount) { nextCount = t + 0.1; this.emitAttacked('cannon'); SignalBus.emit('ally_callout', (this.areaClearRounds - fired) + ' ROUNDS', 'PAYTON · AREA CLEAR', this.paytonText, 0.6); }
+      pulse += dt;
+      if (pulse >= this.areaClearPulseSeconds) {
+        pulse -= this.areaClearPulseSeconds; SignalBus.emit('camera_shake', 0.12, 0.12);
+        for (const h of this.hostileFighters()) { const to = flat(h.body.pos.clone().sub(this.pos)); const dist = to.length(); if (dist < this.areaClearPulseRange && dist > 0.01 && to.dot(dir) / dist > this.areaClearPulseDot) this.sigHit(h, this.areaClearPulseDamage, 'area_clear', to, 5, 0, 0.45); }
+      }
+      if ((booms === 0 && el > this.areaClearFire * 0.5) || (booms === 1 && el > this.areaClearFire - 0.15)) {
+        booms++; this.areaClearBoom(this.pos.clone().addScaledVector(dir, this.areaClearBoomAhead));
+        if (booms === 2) SignalBus.emit('ally_callout', 'AREA CLEARED', 'PAYTON · 400 ROUNDS', this.paytonText, 1.2);
+      }
+      return true;
+    });
+  }
+  private gatlingRound(from: THREE.Vector3, dir: THREE.Vector3) {
+    let best: Health | null = null, bestAlong = 30;
+    for (const h of this.hostileFighters()) { const to = flat(h.body.pos.clone().sub(from)); const along = to.dot(dir); if (along <= 0 || along >= bestAlong) continue; if (to.clone().addScaledVector(dir, -along).length() < 0.6) { best = h; bestAlong = along; } }
+    if (best) this.sigHit(best, this.areaClearRoundDamage, 'area_clear_round', dir, 0.5, 0, 0);
+  }
+  private areaClearBoom(at: THREE.Vector3) {
+    SignalBus.emit('camera_shake', 0.55, 0.3);
+    this.fx.pulseRing(at.clone().add(new THREE.Vector3(0, 0.05, 0)), 1, 16, this.paytonColor, 0.5); this.fx.pulseRing(at.clone().add(new THREE.Vector3(0, 0.07, 0)), 0.6, 9, gcol(1, 1, 1), 0.35);
+    this.fx.sphere(at.clone().add(new THREE.Vector3(0, 0.8, 0)), 3, gcol(0.85, 0.7, 1), 0.25, 3, true, null, 0.7);
+    for (const h of this.hostileFighters()) { const to = flat(h.body.pos.clone().sub(at)); if (to.length() < this.areaClearBoomRadius) this.sigHit(h, this.areaClearBoomDamage, 'area_clear_boom', to.lengthSq() > 0.001 ? to : this.forward(), 10, 3, 0.9); }
+  }
+  /** Brianna: ride in at 15 m/s, three POWs (the third heavy), smirk, ride away */
+  private chestBuster(target: Health) {
+    this.busy = true; this.nextSignature = GameFlow.now + this.chestCooldown + Math.random() * this.chestJitter; this.stopAgent();
+    this.finisher('CHEST BUSTER'); SignalBus.emit('ally_callout', 'BRIANNA — CHEST BUSTER', 'POW POW POW', this.briannaText, 3);
+    SignalBus.emit('camera_amplify', -4, 1.6); SignalBus.emit('camera_shake', 0.2, 0.2);
+    this.fx.pulseRing(this.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), 0.6, 7, this.briannaColor, 0.45); SignalBus.emit('sfx', 'gauntlet', 0.8);
+    let t = 0, frame = 0;
+    const away = () => {
+      const f = this.forward(), s = Math.random() < 0.5 ? -1 : 1; const dir = new THREE.Vector3(-f.z, 0, f.x).multiplyScalar(s).addScaledVector(f, 0.4).normalize(); let u = 0;
+      Tasks.physics((dt) => { if (!(u < this.chestAway && this.inTree && this.health.isAlive())) { this.busy = false; return false; } u += dt; this.yaw = lerpAngle(this.yaw, yawFor(dir), Math.min(1, dt * 10)); this.agentMove(dir.clone().multiplyScalar(this.chestAwaySpeed * dt)); return true; });
+    };
+    const pows = (i: number) => {
+      if (i >= 3 || !this.inTree || !this.health.isAlive()) {
+        if (this.inTree && this.health.isAlive()) { if (this.animator?.hasState('Taunt')) this.animator.play('Taunt', this.chestSmirk); Timers.after(this.chestSmirk, away); } else away();
+        return;
+      }
+      const heavy = i === 2;
+      if (this.animator && !this.animator.hasState('Chest_Buster')) this.animator.play(i % 2 === 0 ? 'Attack_Punch_R' : 'Attack_Punch_L', this.chestPowInterval);
+      SignalBus.emit('sfx_slot', 'brianna_pow', 1, heavy ? 0.85 : 1);
+      if (target.isAlive()) {
+        this.snapFace(target.body.pos); const at = target.body.pos.clone();
+        this.sigHit(target, heavy ? this.chestFinalPow : this.chestPowDamage, 'chest_buster', this.forward(), heavy ? 8 : 1, heavy ? 3 : 0, heavy ? 1.2 : 0.6);
+        this.fx.pulseRing(at.clone().add(new THREE.Vector3(0, 1.1, 0)), 0.4, heavy ? 3 : 1.8, this.briannaColor, 0.3);
+        this.fx.sphere(at.clone().add(new THREE.Vector3(0, 1.1, 0)), heavy ? 1.4 : 0.8, gcol(0.75, 1, 0.88), 0.15, 3, true, null, 0.8);
+        this.fx.text3d(at.clone().add(new THREE.Vector3(0, 2.4 + i * 0.25, 0)), 'POW', this.briannaText, 0.6, heavy ? 96 : 72);
+      }
+      GameFlow.requestHitStop(heavy ? 0.06 : 0.03); SignalBus.emit('camera_shake', heavy ? 0.45 : 0.25, 0.2);
+      Timers.after(this.chestPowInterval, () => pows(i + 1));
+    };
+    Tasks.physics((dt) => {
+      if (!(t < this.chestRideMax && this.inTree && this.health.isAlive() && target.isAlive())) { away(); return false; }
+      t += dt; frame++;
+      const to = flat(target.body.pos.clone().sub(this.pos)); const d = to.length();
+      if (d < this.chestContact) {
+        SignalBus.emit('sfx_slot', 'brianna_pow', 1, 1); this.sigHit(target, this.chestContactDamage, 'chest_buster', this.forward(), 0, 3.5, 3);
+        Timers.after(this.chestOver, () => { if (this.animator?.hasState('Chest_Buster')) this.animator.play('Chest_Buster', this.chestPowInterval * 3 + 0.2); pows(0); });
+        return false;
+      }
+      this.yaw = yawFor(to.clone().divideScalar(Math.max(d, 0.001))); this.agentMove(to.multiplyScalar(this.chestRideSpeed * dt / Math.max(d, 0.001)));
+      if (frame % 3 === 0) this.fx.sphere(this.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), 0.3, this.briannaColor, 0.4, 2, true, null, 0.7);
+      return true;
+    });
+  }
   private slipAndSlide(target: Health) {
     this.busy = true; this.nextSlide = GameFlow.now + this.slideCooldown + (Math.random() * 2 - 1) * this.slideJitter;
     this.stopAgent(); this.snapFace(target.body.pos); this.finisher('SLIP AND SLIDE'); SignalBus.emit('special_banner', 'SLIP AND SLIDE', this.bladeCore); this.emitAttacked('blade');
@@ -308,4 +442,6 @@ export class AllyAI extends NavFighter {
     }
   }
 }
+/** Godot lerp_angle */
+export const lerpAngle = (a: number, b: number, w: number) => a + wrapf(b - a, -Math.PI, Math.PI) * w;
 export { smoothstep };

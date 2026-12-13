@@ -1,7 +1,7 @@
 // Dockyard match systems: FxUtil (scripts/match/fx_util.gd), ShatterSlingshot stub, MomsChaosMeter, TrickChaosGain,
 // SlingshotFinisher gate, MedPickup, SharedFallRecovery and MatchDirector (brutes-only Dockyard mode).
 import * as THREE from 'three';
-import { GameFlow, SignalBus, Timers, Tasks, InputConfig, CombatQuery, DamageInfo, Team, Hooks, clamp, gcol, flat, yawFor, smoothstep, type Fighter } from './core';
+import { GameFlow, SignalBus, Timers, Tasks, InputConfig, CombatQuery, DamageInfo, Team, Hooks, clamp, gcol, flat, yawFor, smoothstep, type Fighter, type Health } from './core';
 import type { SkatePawn } from './pawn';
 import type { AllyAI } from './ai';
 
@@ -50,14 +50,44 @@ export class Fx {
     mi.matrixAutoUpdate = false; mi.matrix.copy(m); mi.matrixWorldNeedsUpdate = true;
   }
 
+  /** FxUtil.tracer: beam a->b, auto freed */
+  tracer(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Color, seconds: number, width = 0.05) { const mi = this.beam(c, width); this.setBeam(mi, a, b); Timers.after(seconds, () => mi.removeFromParent()); return mi; }
+  /** FxUtil.text3d: billboard word (pixel_size 0.004, outline 12) that rises 0.9 m and fades after 40% of its life */
+  text3d(at: THREE.Vector3, text: string, rgb: [number, number, number], seconds: number, fontSize = 72) {
+    const pad = 12, cv = document.createElement('canvas'), g = cv.getContext('2d')!;
+    const font = 'bold ' + fontSize + 'px sans-serif'; g.font = font; const w = Math.ceil(g.measureText(text).width) + pad * 2, h = Math.ceil(fontSize * 1.25) + pad * 2;
+    cv.width = w; cv.height = h; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.lineWidth = 12; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(text, w / 2, h / 2);
+    g.fillStyle = 'rgb(' + Math.round(rgb[0] * 255) + ',' + Math.round(rgb[1] * 255) + ',' + Math.round(rgb[2] * 255) + ')'; g.fillText(text, w / 2, h / 2);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    const sp = new THREE.Sprite(mat); sp.scale.set(w * 0.004, h * 0.004, 1); sp.renderOrder = 999; sp.position.copy(at); this.scene.add(sp);
+    let t = 0;
+    this.processList.push((dt) => {
+      t += dt; const u = clamp(t / seconds, 0, 1); const e = 1 - Math.pow(1 - u, 2);
+      sp.position.set(at.x, at.y + 0.9 * e, at.z); mat.opacity = t < seconds * 0.4 ? 1 : 1 - clamp((t - seconds * 0.4) / seconds, 0, 1);
+      if (t >= seconds * 1.4) { sp.removeFromParent(); tex.dispose(); mat.dispose(); return false; } return true;
+    });
+    return sp;
+  }
   process(dt: number) { const cur = this.processList; this.processList = []; const keep = cur.filter((f) => f(dt)); this.processList = keep.concat(this.processList); }
   clear() { this.processList = []; }
 }
 
 // ---------------------------------------------------------------- MomsChaosMeter / ShatterSlingshot / TrickChaosGain
 export class MomsChaosMeter {
-  kaileeGain = 1 / 220; otherGain = 1 / 1500; current = 0;
-  reportDamage(isKailee: boolean, dmg: number) { if (dmg <= 0) return; this.add(dmg * (isKailee ? this.kaileeGain : this.otherGain)); }
+  otherGain = 1 / 1500; current = 0;
+  // Dock Contracts Surge: every point of damage a daughter (Kailee, Brianna, Payton) takes adds 1.6 of 100; a daughter going down adds 20 of 100
+  daughterHitGain = 1.6 / 100; daughterDownGain = 20 / 100;
+  stub: ShatterSlingshot | null = null;
+  /** set by the match: h.body instanceof AllyAI (Godot is_daughter) */
+  isDaughter: (h: Health) => boolean = () => false;
+  private offs: (() => void)[] = [];
+  constructor() { this.offs.push(SignalBus.on('fighter_downed', (h: Health) => { if (this.isDaughter(h)) this.surge(this.daughterDownGain, h.body); })); }
+  dispose() { for (const o of this.offs) o(); this.offs = []; }
+  reportDamage(victim: Health, dmg: number) { if (dmg <= 0 || !victim) return; if (this.isDaughter(victim)) this.surge(dmg * this.daughterHitGain, victim.body); else this.add(dmg * this.otherGain); }
+  /** Dock Contracts ignores chaos while the slingshot is being planted or the shatter window is open */
+  surge(amount: number, who: Fighter) { if (amount <= 0 || (this.stub && (this.stub.isPlanting || this.stub.windowOpen))) return; this.add(amount); SignalBus.emit('chaos_surge', amount, who); }
   isFull() { return this.current >= 1 - 0.0001; }
   add(a: number) { if (a <= 0) return; const was = this.isFull(); this.current = clamp(this.current + a, 0, 1); SignalBus.emit('moms_chaos_changed', this.current); if (!was && this.isFull()) SignalBus.emit('moms_chaos_full'); }
   spend() { this.current = 0; SignalBus.emit('moms_chaos_changed', 0); }
@@ -262,5 +292,5 @@ export class MatchDirector {
     while (this.lines.length >= 8) this.lines.shift(); this.lines.push([s, t]);
   }
 }
-export function wireChaosHooks(chaos: MomsChaosMeter) { Hooks.reportFamilyDamage = (k, a) => chaos.reportDamage(k, a); }
+export function wireChaosHooks(chaos: MomsChaosMeter) { Hooks.reportFamilyDamage = (h, a) => chaos.reportDamage(h, a); }
 export { gcol };

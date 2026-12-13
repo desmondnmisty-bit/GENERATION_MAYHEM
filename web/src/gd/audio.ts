@@ -3,10 +3,13 @@
 // 0.9, hit SFX throttled to 40 ms, rolling loop sfx_skate (weight = speed * 0.8 grounded, pitch 0.6 + 0.6 * speed),
 // land / hop / brake. Godot's Master bus is a plain 0 dB bus, so this graph goes straight to the destination.
 import { sfx } from '../audio';
-import { GameFlow, SignalBus, InputConfig, CombatQuery, Team, clamp, moveToward, dbToLinear } from './core';
+import { GameFlow, SignalBus, InputConfig, CombatQuery, Team, Timers, clamp, moveToward, dbToLinear } from './core';
 import type { SkatePawn } from './pawn';
 
 const MUSIC = ['calm', 'combat', 'threat'];
+/** Dock Contracts slots (assets/audio/sfx/dock_contracts) and the restored clip each falls back to (payton_gatling_spinup never shipped) */
+const SLOT_NAMES = ['brianna_pow', 'muzzle_whirlwind', 'payton_gatling_loop', 'punch_hit', 'sling_snap'];
+const SLOT_FALLBACK: Record<string, string> = { payton_gatling_spinup: 'gatling', payton_gatling_loop: 'gatling', brianna_pow: 'hit', sling_snap: 'heavy', muzzle_whirlwind: 'whiff', punch_hit: 'punch' };
 const SFX_NAMES = ['bang', 'blade', 'brake', 'casing', 'clang', 'gatling', 'gauntlet', 'heavy', 'hit', 'hop', 'land', 'pistol', 'punch', 'skate', 'whiff'];
 
 export class AudioManager {
@@ -21,7 +24,7 @@ export class AudioManager {
   async load(arenas: string[] = ['dock']) {
     if (!this.ctx) { sfx.init(); this.ctx = sfx.ctx; if (!this.ctx) return; this.out = this.ctx.createGain(); this.out.gain.value = sfx.muted ? 0 : 1; this.out.connect(this.ctx.destination); }
     const get = async (key: string, url: string) => { if (this.buffers.has(key)) return; try { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); this.buffers.set(key, await this.ctx!.decodeAudioData(await r.arrayBuffer())); } catch (e) { console.error('[GM audio] Missing restored clip ' + url, e); } };
-    await Promise.all([...arenas.flatMap((a) => MUSIC.map((m) => get(`music_${a}_${m}`, `${this.base}music/${a}_${m}.wav`))), ...SFX_NAMES.map((n) => get(n, `${this.base}sfx/sfx_${n}.wav`))]);
+    await Promise.all([...arenas.flatMap((a) => MUSIC.map((m) => get(`music_${a}_${m}`, `${this.base}music/${a}_${m}.wav`))), ...SFX_NAMES.map((n) => get(n, `${this.base}sfx/sfx_${n}.wav`)), ...SLOT_NAMES.map((n) => get('slot_' + n, this.base + 'dock_contracts/' + n + '.mp3'))]);
   }
   setMuted(m: boolean) { if (this.out) this.out.gain.value = m ? 0 : 1; }
   private loop(key: string) {
@@ -33,7 +36,7 @@ export class AudioManager {
     this.exitArena(); if (!this.ctx) return;
     this.arena = name; this.pawn = pawn; this.grounded = pawn.isGrounded; this.musicState = -1; this.nextPoll = 0; this.weights = [0, 0, 0];
     this.music = MUSIC.map((m) => this.loop(`music_${name}_${m}`)); this.rolling = this.loop('skate'); this.rollingWeight = 0;
-    this.offs.push(SignalBus.on('sfx', (n: string, v = 1) => this.playSfx(n, v)), SignalBus.on('fighter_damaged', (_h: unknown, _d: unknown, applied: number) => { if (applied > 0 && performance.now() >= this.nextHitMs) { this.nextHitMs = performance.now() + 40; this.playSfx('hit'); } }));
+    this.offs.push(SignalBus.on('sfx', (n: string, v = 1) => this.playSfx(n, v)), SignalBus.on('sfx_slot', (n: string, v = 1, p = 1) => { this.playSlot(n, v, p); }), SignalBus.on('sfx_slot_loop', (n: string, s: number, v = 1) => this.playSlotLoop(n, s, v)), SignalBus.on('fighter_damaged', (_h: unknown, _d: unknown, applied: number) => { if (applied > 0 && performance.now() >= this.nextHitMs) { this.nextHitMs = performance.now() + 40; this.playSfx('hit'); } }));
   }
   exitArena() {
     for (const m of this.music) { try { m.src?.stop(); } catch {} m.gain.disconnect(); }
@@ -47,6 +50,16 @@ export class AudioManager {
     src.connect(g); g.connect(this.out); src.start(); this.voices = (this.voices + 1) % 12;
     this.played.push(name); if (this.played.length > 60) this.played.shift();
   }
+  /** Dock Contracts slot clip (falls back to the restored clip) at pitch */
+  playSlot(slot: string, volume = 1, pitch = 1, loop = false) {
+    if (!this.arena || !this.ctx) return null;
+    const b = this.buffers.get('slot_' + slot) ?? this.buffers.get(SLOT_FALLBACK[slot] ?? 'hit'); if (!b) return null;
+    const c = this.ctx, src = c.createBufferSource(), g = c.createGain(); src.buffer = b; src.loop = loop; src.playbackRate.value = pitch; g.gain.value = Math.max(0.0001, volume * this.effectsVolume);
+    src.connect(g); g.connect(this.out); src.start(); this.voices = (this.voices + 1) % 12;
+    this.played.push('slot:' + slot); if (this.played.length > 60) this.played.shift(); return src;
+  }
+  /** loop slot (Payton's gatling): plays for exactly seconds of game time, then stops */
+  playSlotLoop(slot: string, seconds: number, volume = 1) { const src = this.playSlot(slot, volume, 1, true); if (src) Timers.after(seconds, () => { try { src.stop(); } catch {} }); }
   private chooseState() {
     const p = this.pawn; if (!p) return 0;
     if (p.health.normalized() < this.threatHp) return 2;

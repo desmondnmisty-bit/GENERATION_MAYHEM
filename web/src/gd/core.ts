@@ -71,7 +71,7 @@ const DEFAULTS: Record<string, Bind[]> = {
   brake: [{ k: 'Space' }, { b: 0 }], drift: [{ k: 'KeyC' }, { b: 11 }],
   jump: [{ k: 'Shift' }, { b: 7 }], trick: [{ k: 'KeyJ' }, { b: 6 }],
   light_attack: [{ k: 'KeyK' }, { m: 0 }, { b: 2 }], heavy_attack: [{ k: 'KeyL' }, { m: 2 }, { b: 3 }],
-  check: [{ k: 'KeyE' }, { b: 1 }], block: [{ k: 'KeyQ' }, { b: 4 }], lock_on: [{ k: 'Tab' }, { m: 1 }, { b: 5 }],
+  check: [{ k: 'KeyE' }, { b: 1 }], sonic_scream: [{ k: 'KeyG' }, { b: 10 }], block: [{ k: 'KeyQ' }, { b: 4 }], lock_on: [{ k: 'Tab' }, { m: 1 }, { b: 5 }],
   shatter_slingshot: [{ k: 'KeyF' }, { k: 'KeyY' }], pause: [{ k: 'Escape' }, { b: 9 }],
   reset_match: [{ k: 'KeyR' }], toggle_controls_help: [{ k: 'KeyH' }],
   menu_confirm: [{ k: 'Enter' }, { k: 'NumpadEnter' }, { k: 'Space' }, { b: 0 }], menu_back: [{ k: 'Escape' }, { k: 'Backspace' }, { b: 1 }],
@@ -82,7 +82,7 @@ const deadzoneFor = (a: string) => (MOVE_ACTIONS.includes(a) ? 0.15 : 0.3);
 export const REBINDABLE: [string, string][] = [
   ['move_forward', 'MOVE UP'], ['move_back', 'MOVE DOWN'], ['move_left', 'MOVE LEFT'], ['move_right', 'MOVE RIGHT'],
   ['brake', 'BRAKE'], ['drift', 'POWER-SLIDE / DERBY WHIP'], ['jump', 'JUMP / FAST GEAR'], ['trick', 'TRICK'],
-  ['light_attack', 'LIGHT ATTACK'], ['heavy_attack', 'HEAVY ATTACK'], ['check', 'CHECK'],
+  ['light_attack', 'LIGHT ATTACK'], ['heavy_attack', 'HEAVY ATTACK'], ['check', 'CHECK'], ['sonic_scream', 'SONIC SCREAM'],
   ['block', 'BLOCK'], ['lock_on', 'LOCK ON'], ['shatter_slingshot', 'SHATTER-SLINGSHOT'], ['pause', 'PAUSE'],
 ];
 export const isPadBind = (b: Bind) => b.b !== undefined || b.a !== undefined;
@@ -169,7 +169,7 @@ class InputConfigImpl {
   /** raw strength 0..1 of an action (Input.get_action_strength with its deadzone) */
   strength(a: string): number {
     if (!this.gameplayEnabled) return 0;
-    let s = 0;
+    let s = this.virtual.has(a) ? 1 : 0;
     for (const b of this.binds[a] ?? []) {
       if (b.k && this.keys.has(b.k)) s = 1;
       if (b.m !== undefined && this.mouse.has(b.m)) s = 1;
@@ -190,6 +190,10 @@ class InputConfigImpl {
   heldOnGamepad(a: string) { for (const b of this.binds[a] ?? []) if (b.b !== undefined) for (const p of this.padState) if (p.buttons[b.b]?.pressed) return true; return false; }
   /** test hook: synthesize a press (counts as a key event) */
   tap(a: string) { this.bump(a); }
+  /** Input.action_press / action_release (Dock Contracts touch buttons): held until released */
+  private virtual = new Set<string>();
+  actionPress(a: string) { if (!this.virtual.has(a)) { this.virtual.add(a); this.bump(a); } }
+  actionRelease(a: string) { this.virtual.delete(a); }
 }
 export const InputConfig = new InputConfigImpl();
 
@@ -219,7 +223,8 @@ export class DamageInfo {
   static make(amount: number, source: Fighter | null, kind: string) { const d = new DamageInfo(); d.amount = amount; d.source = source; d.kind = kind; if (source) d.origin.copy(source.pos); return d; }
 }
 
-export interface MatchHooks { reportFamilyDamage(isKailee: boolean, amount: number): void }
+/** Health.take_damage is the ONE reporter; amount is the HP actually removed (Godot MomsChaosMeter.report_damage) */
+export interface MatchHooks { reportFamilyDamage(victim: Health, applied: number): void }
 export const Hooks: MatchHooks = { reportFamilyDamage: () => {} };
 
 export class Health {
@@ -242,7 +247,7 @@ export class Health {
     this.current = Math.max(floor, this.current - amount);
     const applied = before - this.current;
     this.lastHitAmount = amount; this.lastHitTime = GameFlow.now;
-    if (this.team === Team.FAMILY && amount > 0) Hooks.reportFamilyDamage(this.body.isKailee, amount);
+    if (this.team === Team.FAMILY && applied > 0) Hooks.reportFamilyDamage(this, applied);
     for (const f of this.onDamaged) f(d, applied);
     SignalBus.emit('fighter_damaged', this, d, applied);
     if (amount > 0) {
