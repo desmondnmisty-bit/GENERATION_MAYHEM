@@ -67,7 +67,7 @@ namespace GenerationMayhem.Player
         public float UpgradeSpeedScale { get; set; } = 1f;
         public float MaxSpeed => maxSpeed * UpgradeSpeedScale;
         /// <summary>PACE 1029: Shift = fast gear.</summary>
-        public bool Sprinting => !InputLocked && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+        public bool Sprinting => !InputLocked && GenerationMayhem.Match.GMBindings.Held("jump");   // JUMP / FAST GEAR (Shift / RT, rebindable)
         float GearScale => Sprinting ? sprintMultiplier : 1f;
         public float Gravity => gravity;
         public float VerticalSpeed => _verticalSpeed;
@@ -112,10 +112,10 @@ namespace GenerationMayhem.Player
             bool locked = SteeringLocked || InputLocked;
             var inp = new DockContractsSkateInput
             {
-                throttle = locked ? 0f : DockContractsSkate.Deadzone(Mathf.Clamp(Input.GetAxisRaw("Vertical"), -1f, 1f), st.stickDeadzone),
-                steer = locked ? 0f : DockContractsSkate.Deadzone(Mathf.Clamp(Input.GetAxisRaw("Horizontal"), -1f, 1f), st.stickDeadzone),
-                brakeHeld = !InputLocked && (Input.GetKey(KeyCode.Space) || GenerationMayhem.Match.DockContractsInput.Held("brake")),
-                driftHeld = !InputLocked && (Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.JoystickButton9) || GenerationMayhem.Match.DockContractsInput.Held("drift")),
+                throttle = locked ? 0f : GenerationMayhem.Match.GMBindings.Axis("move_back", "move_forward"),
+                steer = locked ? 0f : GenerationMayhem.Match.GMBindings.Axis("move_left", "move_right"),
+                brakeHeld = !InputLocked && GenerationMayhem.Match.GMBindings.Held("brake"),
+                driftHeld = !InputLocked && GenerationMayhem.Match.GMBindings.Held("drift"),
                 sprint = Sprinting,
             };
             float yaw = transform.eulerAngles.y;
@@ -182,8 +182,8 @@ namespace GenerationMayhem.Player
         static Vector2 ReadMoveInput()
         {
             // Legacy Input Manager — works without Input System asset wiring on first open.
-            float x = Input.GetAxisRaw("Horizontal");
-            float y = Input.GetAxisRaw("Vertical");
+            float x = GenerationMayhem.Match.GMBindings.Axis("move_left", "move_right");
+            float y = GenerationMayhem.Match.GMBindings.Axis("move_back", "move_forward");
             Vector2 v = new Vector2(x, y);
             if (v.sqrMagnitude > 1f)
                 v.Normalize();
@@ -217,7 +217,7 @@ namespace GenerationMayhem.Player
             else
             {
                 // Coast / brake feel — Space = hard brake stub.
-                float decel = (!InputLocked && (Input.GetKey(KeyCode.Space) || GenerationMayhem.Match.DockContractsInput.Held("brake"))) ? brakeDecel : coastDecel;
+                float decel = (!InputLocked && GenerationMayhem.Match.GMBindings.Held("brake")) ? brakeDecel : coastDecel;
                 planar = Vector3.MoveTowards(planar, Vector3.zero, decel * TractionMultiplier * dt);
             }
 

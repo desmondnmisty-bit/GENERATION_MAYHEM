@@ -216,7 +216,7 @@ namespace GenerationMayhem.Match
                     if (w != null && w.Hp != null && (w.transform.position - p).sqrMagnitude < 4.5f * 4.5f)
                         w.Hp.TakeDamage(new DamageInfo { amount = 60f, kind = "swarm_grenade", origin = p });
                 FxUtil.Sphere(p, 2.5f, new Color(1f, 0.5f, 0.7f, 0.5f), 0.3f, 2f, true);
-            });
+            }, true);
         }
 
         void Done()

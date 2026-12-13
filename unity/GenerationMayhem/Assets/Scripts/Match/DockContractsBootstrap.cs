@@ -18,6 +18,7 @@ namespace GenerationMayhem.Match
         static void Ensure()
         {
             if (Object.FindFirstObjectByType<SkatePawnController>() == null) return;          // menus / intro: no Vixen
+            if (Object.FindFirstObjectByType<GenerationMayhem.UI.GMPauseMenu>() == null) new GameObject("GMPauseMenu").AddComponent<GenerationMayhem.UI.GMPauseMenu>();
             if (Object.FindFirstObjectByType<DockContractsKit>() != null) return;
             var go = new GameObject("DockContracts");
             go.AddComponent<DockContractsKit>();

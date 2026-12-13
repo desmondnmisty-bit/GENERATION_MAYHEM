@@ -157,7 +157,7 @@ export class GdGame {
   private addViper(at: THREE.Vector3, yaw: number, k: ViperKind, name: string, spawned: boolean) {
     if (spawned) { const np = this.nav.closestPoint(at); if (np.lengthSq() > 0 && np.distanceTo(at) < 6) at = np; }
     const x = new PinkViper(this.ctx, this.fx, this.director, k, name); x.teleport(at, yaw);
-    x.fireProjectile = (from, to, speed, apex, c, size, onImpact) => { new Projectile(this.fx, from, to, null, speed, apex, c, size, onImpact); };
+    x.fireProjectile = (from, to, speed, apex, c, size, onImpact) => { new Projectile(this.fx, from, to, null, speed, apex, c, size, onImpact, true); };
     this.vipers.push(x); Registry.fighters.push(x);
     if (spawned) { x.health.ready(); void this.viperVisual(x); }
     return x;
@@ -336,6 +336,8 @@ export class GdGame {
     const g = this;
     return {
       gd: true,
+      /** test hook: an enemy shot (hostile flag, no follow target = a Viper grenade) at a flat offset from Vixen */
+      spawnEnemyShot: (dx: number, dz: number) => { const p = g.vixen.pos; const a = new THREE.Vector3(p.x + dx, p.y + 1.4, p.z + dz); const b = new THREE.Vector3(p.x + dx * 2, p.y, p.z + dz * 2); return new Projectile(g.fx, a, b, null, 0.5, 1, new THREE.Color(1, 0.3, 0.8), 0.3, () => {}, true).hostile; },
       state: () => ({ match: MatchState[g.director.state], banner: GameFlow.now < g.director.bannerUntil ? g.director.bannerText : '', now: GameFlow.now, frames: g.frames, phys: g.physTicks, paused: g.paused,
         vixen: { pos: g.vixen.pos.toArray(), yaw: g.vixen.yaw, speed: g.vixen.planarSpeed(), grounded: g.vixen.isGrounded, tstate: g.vixen.traversal.state, hp: g.vixen.health.current, blocking: g.vixen.combat.isBlocking, lock: g.vixen.combat.lockTarget?.displayName ?? '', attack: g.vixen.combat.lastAttackName },
         allies: g.allies.map((a) => ({ name: a.name, pos: a.pos.toArray(), hp: a.health.current, status: a.status })),
@@ -344,11 +346,13 @@ export class GdGame {
         slither: g.slither ? { pos: g.slither.pos.toArray(), hp: g.slither.health.current, phase: g.slither.phase, move: g.slither.currentMove, window: g.slither.windowLeft, visible: g.slither.visible } : null,
         tricks: g.trickScore?.total ?? 0, overlay: g.overlay?.isOpen() ?? false, picks: Loadout.totalPicks,
         cam: { pos: g.rig.cam.position.toArray(), fov: g.rig.cam.fov, clip: g.rig.clipDist }, chaos: g.chaos.current, synergy: g.stub.synergyNormalized(), gate: g.finisher.gateReason,
-        dc: g.dcKit ? { score: g.dcKit.score, combo: g.dcKit.combo, maxCombo: g.dcKit.maxCombo, screams: g.dcKit.screams, screamCd: g.dcKit.screamCd, aura: g.dcKit.auraK, log: g.dcKit.log.slice() } : null,
+        dc: g.dcKit ? { score: g.dcKit.score, combo: g.dcKit.combo, maxCombo: g.dcKit.maxCombo, screams: g.dcKit.screams, swatted: g.dcKit.shotsSwatted, screamCd: g.dcKit.screamCd, aura: g.dcKit.auraK, log: g.dcKit.log.slice() } : null,
         faded: g.world.dithers.filter((d: any) => d.amount > 0.01).length, music: g.audio.musicState, sfx: g.audio.played.slice(-20) }),
       step: (n: number, render = true) => g.step(n, render),
       park: () => { for (const f of [...g.allies, ...g.brutes]) { f.processing = false; f.pos.set(200, -50, 200); } },
       tap: (a: string) => InputConfig.tap(a),
+      /** test hook: fire a SignalBus event (e.g. fighter_downed) */
+      emit: (n: string, ...args: unknown[]) => SignalBus.emit(n, ...args),
       parkAllies: () => { for (const f of g.allies) { f.processing = false; f.pos.set(200, -50, 200); } },
       /** hd_spots.gd: hostiles frozen on their authored marks */
       freezeHostiles: () => { for (const f of [...g.vipers, ...(g.slither ? [g.slither] : [])]) { f.processing = false; const n = g.world.data.nodes.find((x) => x.p.endsWith('/' + f.name)); if (n) f.teleport(g.world.pos(n.p), g.world.yawOf(n.p)); } },

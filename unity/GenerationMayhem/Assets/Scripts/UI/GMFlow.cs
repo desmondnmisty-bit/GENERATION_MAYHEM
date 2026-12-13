@@ -46,7 +46,7 @@ namespace GenerationMayhem.UI
             while (MatchDirector.Instance == null) yield return null;
             while (MatchDirector.Instance.State == MatchState.PreMatch) yield return null;
             GMFlowEvents.MatchStart(GMSave.Round);          // RefBot "FIGHT!" hook
-            while (!MatchDirector.IsOver) { if (Input.GetKeyDown(KeyCode.Escape)) { GoStart(); yield break; } yield return null; }
+            while (!MatchDirector.IsOver) yield return null;   // Esc / Start now open the GMPauseMenu (QUIT TO MENU), like Godot + web
             bool won = MatchDirector.Instance.State == MatchState.Won;
             GMSave.Scrap += won ? ScrapPerWin : ScrapPerLoss;
             GMFlowEvents.RoundEnd(GMSave.Round, won);       // RefBot KO / MedBot revive hook

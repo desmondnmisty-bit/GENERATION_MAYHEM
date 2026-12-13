@@ -15,6 +15,14 @@ namespace GenerationMayhem.UI
         static Font _font;
         public static Font Font => _font ? _font : (_font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
 
+        /// <summary>1920x1080 reference with Expand matching (Godot stretch canvas_items / expand): the Godot + web menus' layout.</summary>
+        public static Canvas ExpandCanvas(string name, int order)
+        {
+            var c = Canvas(name, order);
+            var sc = c.GetComponent<CanvasScaler>(); sc.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            return c;
+        }
+
         public static Canvas Canvas(string name, int order)
         {
             var go = new GameObject(name, typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -52,15 +60,15 @@ namespace GenerationMayhem.UI
             return t;
         }
 
-        public static Button Button(Transform parent, string text, Color neon, System.Action onClick)
+        public static Button Button(Transform parent, string text, Color neon, System.Action onClick, float height = 92f, int fontSize = 44, float width = 520f)
         {
             var r = Rect(parent, "Btn_" + text, Vector2.zero, Vector2.one);
-            var le = r.gameObject.AddComponent<LayoutElement>(); le.preferredHeight = 92; le.preferredWidth = 520;
+            var le = r.gameObject.AddComponent<LayoutElement>(); le.preferredHeight = height; le.preferredWidth = width;
             var img = r.gameObject.AddComponent<Image>(); img.color = Steel;
             var ol = r.gameObject.AddComponent<Outline>(); ol.effectColor = neon; ol.effectDistance = new Vector2(3, -3);
             var b = r.gameObject.AddComponent<Button>();
             var cb = b.colors; cb.normalColor = Color.white; cb.highlightedColor = new Color(1.6f, 1.2f, 1.5f); cb.selectedColor = cb.highlightedColor; cb.pressedColor = neon; cb.disabledColor = new Color(0.4f, 0.4f, 0.4f, 0.5f); b.colors = cb;
-            Label(r, text, 44, neon);
+            Label(r, text, fontSize, neon);
             b.onClick.AddListener(() => onClick?.Invoke());
             return b;
         }

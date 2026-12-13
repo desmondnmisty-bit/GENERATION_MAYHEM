@@ -76,16 +76,16 @@ export class Fx {
 
 // ---------------------------------------------------------------- MomsChaosMeter / ShatterSlingshot / TrickChaosGain
 export class MomsChaosMeter {
-  otherGain = 1 / 1500; current = 0;
-  // Dock Contracts Surge: every point of damage a daughter (Kailee, Brianna, Payton) takes adds 1.6 of 100; a daughter going down adds 20 of 100
+  kaileeGain = 1 / 220; otherGain = 1 / 1500; current = 0;
+  // Dock Contracts Surge: every point of damage Brianna or Payton takes adds 1.6 of 100; either going down adds 20 of 100. Kailee keeps her original 1/220 (Misty 12-13), no surge, no down bonus
   daughterHitGain = 1.6 / 100; daughterDownGain = 20 / 100;
   stub: ShatterSlingshot | null = null;
   /** set by the match: h.body instanceof AllyAI (Godot is_daughter) */
   isDaughter: (h: Health) => boolean = () => false;
   private offs: (() => void)[] = [];
-  constructor() { this.offs.push(SignalBus.on('fighter_downed', (h: Health) => { if (this.isDaughter(h)) this.surge(this.daughterDownGain, h.body); })); }
+  constructor() { this.offs.push(SignalBus.on('fighter_downed', (h: Health) => { if (this.isDaughter(h) && !h.body.isKailee) this.surge(this.daughterDownGain, h.body); })); }
   dispose() { for (const o of this.offs) o(); this.offs = []; }
-  reportDamage(victim: Health, dmg: number) { if (dmg <= 0 || !victim) return; if (this.isDaughter(victim)) this.surge(dmg * this.daughterHitGain, victim.body); else this.add(dmg * this.otherGain); }
+  reportDamage(victim: Health, dmg: number) { if (dmg <= 0 || !victim) return; if (victim.body.isKailee) this.add(dmg * this.kaileeGain); else if (this.isDaughter(victim)) this.surge(dmg * this.daughterHitGain, victim.body); else this.add(dmg * this.otherGain); }
   /** Dock Contracts ignores chaos while the slingshot is being planted or the shatter window is open */
   surge(amount: number, who: Fighter) { if (amount <= 0 || (this.stub && (this.stub.isPlanting || this.stub.windowOpen))) return; this.add(amount); SignalBus.emit('chaos_surge', amount, who); }
   isFull() { return this.current >= 1 - 0.0001; }

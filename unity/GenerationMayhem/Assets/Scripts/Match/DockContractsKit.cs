@@ -27,7 +27,7 @@ namespace GenerationMayhem.Match
         public MomsChaosMeter chaos;
         public ShatterSlingshotStub stub;
         [Header("Sonic Scream")]
-        public float screamCooldown = 1.5f, screamRange = 7.5f, screamHalfAngle = 0.62f, screamDamage = 16f, screamKnock = 14f, screamAimRange = 9f, screamAimAngle = 0.9f, screamProjectileAngle = 0.7f, targetRadius = 0.5f;
+        public float screamCooldown = 1.5f, screamRange = 7.5f, screamHalfAngle = 0.62f, screamDamage = 16f, screamKnock = 14f, screamAimRange = 9f, screamAimAngle = 0.9f, screamSwatRadius = 7.5f, targetRadius = 0.5f;
         [Header("Whirlwind")]
         public float whirlSeconds = 0.95f, whirlHitWindow = 0.6f, whirlLength = 13f, whirlMaxLength = 20f, whirlPastDaughter = 7f, whirlDaughterAngle = 0.35f, whirlHalfWidth = 1.6f, whirlSpread = 0.16f;
         public float whirlDamage = 18f, whirlKnock = 16f, whirlPush = 34f, whirlSidePush = 14f, whirlUp = 3.5f, whirlStun = 1.6f;
@@ -40,6 +40,8 @@ namespace GenerationMayhem.Match
         public int Score { get; private set; }
         public int Kos, SlingKos, SplashKos, Combo, MaxCombo;
         public float ScreamCd { get; private set; }
+        /// <summary>Enemy shots the SONIC SCREAM has destroyed this match.</summary>
+        public int ShotsSwatted { get; private set; }
         public float AuraK { get; private set; }
 
         float _comboT, _auraT, _shakeStrength, _shakeUntil, _shakeTotal;
@@ -140,8 +142,12 @@ namespace GenerationMayhem.Match
             foreach (var p in Projectile.Live.ToArray())
             {
                 if (p == null || !p.IsHostileShot()) continue;
-                Vector3 tp = CombatQuery.Flat(p.transform.position - origin);
-                if (tp.magnitude < screamRange && Angle(dir, tp) < screamProjectileAngle) Destroy(p.gameObject);
+                if (CombatQuery.Flat(p.transform.position - origin).magnitude < screamSwatRadius)
+                {
+                    PulseRing(p.transform.position, 0.3f, 1.6f, auraCyan, 0.3f);
+                    Destroy(p.gameObject);
+                    ShotsSwatted++;
+                }
             }
             var anim = vixen.GetComponent<FighterAnimator>();
             if (anim != null && anim.Has("Slingshot_Release")) anim.Play("Slingshot_Release", 0.4f);

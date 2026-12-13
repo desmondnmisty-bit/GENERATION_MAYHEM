@@ -249,7 +249,7 @@ namespace GenerationMayhem.Match
         void OnButton(string n, bool pressed)
         {
             if (n == "volume") { if (pressed) ToggleMute(); return; }
-            if (n == "pause") { if (pressed) { _down.Add(n); Time.timeScale = Time.timeScale > 0f ? 0f : 1f; Invoke(nameof(ReleasePause), 0.07f); } return; }
+            if (n == "pause") { if (pressed) { _down.Add(n); GenerationMayhem.UI.GMPauseMenu.Toggle(); Invoke(nameof(ReleasePause), 0.07f); } return; }
             string action = ButtonAction[n];
             if (pressed) { _down.Add(n); DockContractsInput.Press(action); if (!ButtonHold.Contains(n)) StartCoroutine(ReleaseLater(n, action)); }
             else if (ButtonHold.Contains(n)) { _down.Remove(n); DockContractsInput.Release(action); }

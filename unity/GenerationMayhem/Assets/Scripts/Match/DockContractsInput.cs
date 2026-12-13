@@ -19,6 +19,6 @@ namespace GenerationMayhem.Match
         public static bool Pressed(string action) => _pressFrame.TryGetValue(action, out int f) && Time.frameCount - f <= 1 && Time.frameCount - f >= 0 && Consume(action);
         static bool Consume(string action) { _pressFrame.Remove(action); return true; }
 
-        public static bool SonicScreamPressed() => Input.GetKeyDown(KeyCode.G) || Input.GetKeyDown(KeyCode.JoystickButton8) || Pressed("sonic_scream");
+        public static bool SonicScreamPressed() => GMBindings.Down("sonic_scream");   // G / L3 by default, rebindable (GMBindings includes the touch-button presses)
     }
 }

@@ -134,15 +134,15 @@ export class Projectile {
   /** live shots (Godot group "projectiles") so the SONIC SCREAM can swat enemy shots */
   static live = new Set<Projectile>();
   t = 0; dur: number; mesh: THREE.Mesh; done = false;
-  constructor(public fx: Fx, public from: THREE.Vector3, public to: THREE.Vector3, public follow: Fighter | null, speed: number, public apex: number, color: THREE.Color, size: number, public onImpact: (p: THREE.Vector3) => void) {
+  constructor(public fx: Fx, public from: THREE.Vector3, public to: THREE.Vector3, public follow: Fighter | null, speed: number, public apex: number, color: THREE.Color, size: number, public onImpact: (p: THREE.Vector3) => void, public hostile = false) {
     SignalBus.emit('sfx', 'pistol', 1); SignalBus.emit('sfx', 'casing', 0.5);
     this.mesh = new THREE.Mesh(fx.sphereGeo, fx.mat(color, 2.5)); this.mesh.scale.setScalar(size); this.mesh.position.copy(from); fx.scene.add(this.mesh);
     this.dur = Math.max(0.08, from.distanceTo(to) / Math.max(1, speed));
     Projectile.live.add(this);
     fx.processList.push((dt) => this.process(dt));
   }
-  /** homing on a family fighter: an enemy shot */
-  isHostileShot() { return !!this.follow && this.follow.inTree && this.follow.isFamily(); }
+  /** an enemy shot: flagged hostile (Viper grenades have no follow target) or homing on a family fighter */
+  isHostileShot() { return this.hostile || !!this.follow && this.follow.inTree && this.follow.isFamily(); }
   free() { this.done = true; Projectile.live.delete(this); this.mesh.removeFromParent(); }
   process(dt: number) {
     if (this.done) return false;

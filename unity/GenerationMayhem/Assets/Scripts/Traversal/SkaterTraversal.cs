@@ -17,8 +17,8 @@ namespace GenerationMayhem.Traversal
         public enum TraversalState { Ground, Air, Grind, WallRide }
 
         [Header("Input (legacy stub)")]
-        [SerializeField] KeyCode jumpKey = KeyCode.LeftShift;   // Space is already brake in SkatePawnController
-        [SerializeField] KeyCode trickKey = KeyCode.J;
+        [SerializeField] KeyCode jumpKey = KeyCode.LeftShift;   // legacy field, kept so saved scenes load; the live binding is GMBindings "jump" (rebindable)
+        [SerializeField] KeyCode trickKey = KeyCode.J;           // legacy field; the live binding is GMBindings "trick"
         [SerializeField] float ollieVerticalSpeed = 7f;
 
         [Header("Air tricks (§3.1) — shared set at slice")]
@@ -87,7 +87,7 @@ namespace GenerationMayhem.Traversal
         void TickGround()
         {
             if (!Pawn.IsGrounded) { EnterAir(Pawn.PlanarVelocity + Vector3.up * Pawn.VerticalSpeed, false, setVelocity: false); return; }
-            if (!Pawn.InputLocked && Input.GetKeyDown(jumpKey) && _stumbleUntil <= 0f)
+            if (!Pawn.InputLocked && GenerationMayhem.Match.GMBindings.Down("jump") && _stumbleUntil <= 0f)
             {
                 if (TryStartWallRide(requireAir: false)) return;
                 EnterAir(Pawn.PlanarVelocity + Vector3.up * ollieVerticalSpeed, false);
@@ -107,9 +107,9 @@ namespace GenerationMayhem.Traversal
         void TickAir()
         {
             // Trick input: button + stick direction (4 tricks).
-            if (_trick < 0 && !Pawn.InputLocked && Input.GetKeyDown(trickKey))
+            if (_trick < 0 && !Pawn.InputLocked && GenerationMayhem.Match.GMBindings.Down("trick"))
             {
-                float x = Input.GetAxisRaw("Horizontal"), y = Input.GetAxisRaw("Vertical");
+                float x = GenerationMayhem.Match.GMBindings.Axis("move_left", "move_right"), y = GenerationMayhem.Match.GMBindings.Axis("move_back", "move_forward");
                 _trick = Mathf.Abs(y) >= Mathf.Abs(x) ? (y >= 0f ? 0 : 2) : (x > 0f ? 1 : 3);
                 _trickStart = Time.time;
                 if (animator != null && _trick < trickTriggers.Length && !string.IsNullOrEmpty(trickTriggers[_trick]))
@@ -179,12 +179,12 @@ namespace GenerationMayhem.Traversal
             if (flat.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(flat, Vector3.up);
 
             // Balance: drifts, stick corrects; clamps at ±1 — no fail at slice.
-            float input = Input.GetAxisRaw("Horizontal");
+            float input = GenerationMayhem.Match.GMBindings.Axis("move_left", "move_right");
             Balance = Mathf.Clamp(Balance + (Mathf.Sin(Time.time * 2.3f) * balanceDrift - input * 1.5f * balanceDrift) * dt, -1f, 1f);
 
             bool atEnd = _railAlong <= 0f || _railAlong >= CurrentRail.Length;
             if (atEnd) ExitGrind(tan * _railSpeed + Vector3.up * 2f);
-            else if (Input.GetKeyDown(jumpKey)) ExitGrind(tan * _railSpeed + Vector3.up * railJumpOffVertical);
+            else if (GenerationMayhem.Match.GMBindings.Down("jump")) ExitGrind(tan * _railSpeed + Vector3.up * railJumpOffVertical);
         }
 
         void ExitGrind(Vector3 v)
@@ -244,7 +244,7 @@ namespace GenerationMayhem.Traversal
             transform.rotation = Quaternion.LookRotation(_wallTangent, Vector3.up);
 
             float t = Time.time - StateStartTime;
-            if (Input.GetKeyDown(jumpKey))
+            if (GenerationMayhem.Match.GMBindings.Down("jump"))
                 EndWallRide(_wallTangent * _wallSpeed + WallNormal * wallJumpOut + Vector3.up * wallJumpUp);
             else if (!still || t >= wallRideMaxTime)
                 EndWallRide(_wallTangent * _wallSpeed + WallNormal * 1f + Vector3.up * Mathf.Min(_wallVy, 0f));

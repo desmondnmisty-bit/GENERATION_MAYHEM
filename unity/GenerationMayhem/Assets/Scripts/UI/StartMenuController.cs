@@ -9,7 +9,7 @@ namespace GenerationMayhem.UI
     public class StartMenuController : MonoBehaviour
     {
         public string fightScene = GMFlow.FightScene;
-        Text _settingsToast; float _toastUntil; Image _bolt;
+        Image _bolt;
 
         void Start()
         {
@@ -32,13 +32,18 @@ namespace GenerationMayhem.UI
             if (GMSave.Exists && (GMSave.Round > 1 || GMSave.Scrap > 0))
                 GMUIKit.Button(col, "CONTINUE  R" + GMSave.Round, GMUIKit.Cyan, GMFlow.GoFight);
             GMUIKit.Button(col, "HOW TO PLAY", GMUIKit.Cyan, () => ShowHowTo(c));
-            GMUIKit.Button(col, "SETTINGS", new Color(0.7f, 0.7f, 0.75f), () => { _toastUntil = Time.unscaledTime + 1.5f; });
+            GMUIKit.Button(col, "SETTINGS", new Color(0.7f, 0.7f, 0.75f), () => OpenSettings(c, play));
             GMUIKit.Button(col, "QUIT", GMUIKit.Toxic, Quit);
 
-            var toast = GMUIKit.Rect(c, "Toast", new Vector2(0, 0.04f), new Vector2(1, 0.1f));
-            _settingsToast = GMUIKit.Label(toast, "SETTINGS — COMING SOON", 28, Color.white);
             EventSystem.current?.SetSelectedGameObject(play.gameObject);
             if (PlayerPrefs.GetInt(HowToSeenKey, 0) == 0) ShowHowTo(c);   // first launch
+        }
+
+        /// <summary>SETTINGS opens the controls remap overlay (Godot start_menu.gd _open_settings, web hooks.settings).</summary>
+        void OpenSettings(Transform c, Button play)
+        {
+            var o = ControlsRemapOverlay.Open(c);
+            o.Closed += () => { if (play != null && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(play.gameObject); };
         }
 
         public const string HowToSeenKey = "GM_HowToSeen";
@@ -68,7 +73,6 @@ namespace GenerationMayhem.UI
 
         void Update()
         {
-            if (_settingsToast) _settingsToast.enabled = Time.unscaledTime < _toastUntil;
             if (_bolt) { var k = 0.6f + 0.4f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 7f)) * (Random.value > 0.03f ? 1f : 0.2f); _bolt.color = GMUIKit.Pink * k; }
         }
 

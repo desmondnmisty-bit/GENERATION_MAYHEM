@@ -8,25 +8,26 @@ namespace GenerationMayhem.Match
 {
     public class Projectile : MonoBehaviour
     {
-        Vector3 _from, _to; Transform _follow; float _dur, _t, _apex; Action<Vector3> _onImpact;
+        Vector3 _from, _to; Transform _follow; float _dur, _t, _apex; Action<Vector3> _onImpact; bool _hostile;
         /// <summary>Live shots so the SONIC SCREAM can swat enemy shots (Godot group "projectiles").</summary>
         public static readonly System.Collections.Generic.List<Projectile> Live = new System.Collections.Generic.List<Projectile>();
         void OnEnable() { Live.Add(this); }
         void OnDisable() { Live.Remove(this); }
-        /// <summary>True when the shot is homing on a family fighter (an enemy shot the SONIC SCREAM can swat away).</summary>
+        /// <summary>True for enemy shots: flagged hostile (Swarm grenades fly at a fixed point, no follow target) or homing on a family fighter. The SONIC SCREAM swats these.</summary>
         public bool IsHostileShot()
         {
+            if (_hostile) return true;
             if (_follow == null || !_follow.gameObject.activeInHierarchy) return false;
             var h = _follow.GetComponentInParent<GenerationMayhem.Combat.Health>();
             return h != null && h.team == GenerationMayhem.Combat.Team.Family;
         }
 
-        public static Projectile Fire(Vector3 from, Vector3 to, Transform follow, float speed, float apex, Color color, float size, Action<Vector3> onImpact)
+        public static Projectile Fire(Vector3 from, Vector3 to, Transform follow, float speed, float apex, Color color, float size, Action<Vector3> onImpact, bool hostile = false)
         {
             var go = FxUtil.Sphere(from, size, color, 0f, 2.5f);
             go.name = "Projectile";
             var p = go.AddComponent<Projectile>();
-            p._from = from; p._to = to; p._follow = follow; p._apex = apex; p._onImpact = onImpact;
+            p._from = from; p._to = to; p._follow = follow; p._apex = apex; p._onImpact = onImpact; p._hostile = hostile;
             p._dur = Mathf.Max(0.08f, Vector3.Distance(from, to) / Mathf.Max(1f, speed));
             return p;
         }

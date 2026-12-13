@@ -34,7 +34,7 @@ type Motes = { pts: THREE.Points; pos: Float32Array; vel: Float32Array; age: Flo
 
 export class DockContractsKit {
   // Sonic Scream
-  screamCooldown = 1.5; screamRange = 7.5; screamHalfAngle = 0.62; screamDamage = 16; screamKnock = 14; screamAimRange = 9; screamAimAngle = 0.9; screamProjectileAngle = 0.7; targetRadius = 0.5;
+  screamCooldown = 1.5; screamRange = 7.5; screamHalfAngle = 0.62; screamDamage = 16; screamKnock = 14; screamAimRange = 9; screamAimAngle = 0.9; screamSwatRadius = 7.5; shotsSwatted = 0; targetRadius = 0.5;
   // Whirlwind
   whirlSeconds = 0.95; whirlHitWindow = 0.6; whirlLength = 13; whirlMaxLength = 20; whirlPastDaughter = 7; whirlDaughterAngle = 0.35; whirlHalfWidth = 1.6; whirlSpread = 0.16;
   whirlDamage = 18; whirlKnock = 16; whirlPush = 34; whirlSidePush = 14; whirlUp = 3.5; whirlStun = 1.6;
@@ -87,7 +87,7 @@ export class DockContractsKit {
         const info = DamageInfo.make(this.screamDamage, v, 'sonic_scream'); info.knockDir.copy(to.clone().divideScalar(d)); info.knockForce = Math.max(0, this.screamKnock * (1 - d / 10)); info.knockUp = 3; info.stun = 0.9; h.takeDamage(info);
       }
     }
-    for (const p of [...Projectile.live]) { if (!p.isHostileShot()) continue; const tp = flat(p.mesh.position.clone().sub(origin)); if (tp.length() < this.screamRange && angleBetween(dir, tp) < this.screamProjectileAngle) p.free(); }
+    for (const p of [...Projectile.live]) { if (!p.isHostileShot()) continue; if (flat(p.mesh.position.clone().sub(origin)).length() < this.screamSwatRadius) { this.fx.pulseRing(p.mesh.position.clone(), 0.3, 1.6, this.auraCyan, 0.3); p.free(); this.shotsSwatted++; } }
     if (v.animator?.hasState('Slingshot_Release')) v.animator.play('Slingshot_Release', 0.4);
     SignalBus.emit('sfx_slot', 'muzzle_whirlwind', 1, 1); SignalBus.emit('camera_shake', 0.2, 0.2);
     this.spawnWhirl(origin, dir); this.screams++; return true;

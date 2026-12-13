@@ -127,14 +127,14 @@ namespace GenerationMayhem.Player
 
             // Block (hold)
             bool wasBlocking = IsBlocking;
-            IsBlocking = !stunned && !IsAttacking && (Input.GetKey(blockKey) || Input.GetKey(padBlock)) && (_trav == null || _trav.State == SkaterTraversal.TraversalState.Ground);
+            IsBlocking = !stunned && !IsAttacking && GenerationMayhem.Match.GMBindings.Held("block") && (_trav == null || _trav.State == SkaterTraversal.TraversalState.Ground);
             _pawn.SpeedMultiplier = (IsBlocking ? 0.5f : 1f) * Match.MistCloud.SlowFactorAt(transform.position, true);
             if (IsBlocking && !wasBlocking && _anim != null) _anim.Play("Block", 0.4f);
 
             // Inputs → buffer
-            if (Down(lightKey, padLight) || Input.GetMouseButtonDown(0)) { _buffered = Buffered.Light; _bufferUntil = Time.time + inputBuffer; }
-            if (Down(heavyKey, padHeavy) && !Input.GetKey(padBlock) || Input.GetMouseButtonDown(1)) { _buffered = Buffered.Heavy; _bufferUntil = Time.time + inputBuffer; }
-            if (Down(checkKey, padCheck)) { _buffered = Buffered.Check; _bufferUntil = Time.time + inputBuffer; }
+            if (GenerationMayhem.Match.GMBindings.Down("light_attack")) { _buffered = Buffered.Light; _bufferUntil = Time.time + inputBuffer; }
+            if (GenerationMayhem.Match.GMBindings.Down("heavy_attack") && !GenerationMayhem.Match.GMBindings.HeldOnGamepad("block")) { _buffered = Buffered.Heavy; _bufferUntil = Time.time + inputBuffer; }
+            if (GenerationMayhem.Match.GMBindings.Down("check")) { _buffered = Buffered.Check; _bufferUntil = Time.time + inputBuffer; }
             if (Time.time > _bufferUntil) _buffered = Buffered.None;
 
             // Resolve a pending strike on its active frame
@@ -242,7 +242,7 @@ namespace GenerationMayhem.Player
         // ---- Lock-on ----
         void TickLock()
         {
-            if (Down(lockKey, padLock) || Input.GetMouseButtonDown(2))
+            if (GenerationMayhem.Match.GMBindings.Down("lock_on"))
                 LockTarget = LockTarget != null ? null : CombatQuery.NearestEnemy(Team.Family, transform.position, lockRange);
             if (LockTarget != null && (!LockTarget.IsAlive || (LockTarget.transform.position - transform.position).sqrMagnitude > (lockRange * 1.5f) * (lockRange * 1.5f)))
                 LockTarget = null;
