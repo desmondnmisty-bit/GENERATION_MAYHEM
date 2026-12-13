@@ -362,7 +362,9 @@ export class Game {
     const spokeG = new THREE.BoxGeometry(T * 1.3, Math.max(0.01, T * 0.12), (R - T * 0.6) * 1.9);
     const lugG = new THREE.BoxGeometry(T * 1.9, T * 0.35, T * 0.5);
     for (const sx of [-X, X]) {
-      const w = new THREE.Group(); w.name = 'warrig-standin-tire'; w.position.set(sx, R + T, 0); kit.add(w);
+      // wheel fix (Misty 1207): clean zero-rotation pivot at the hub; the tire group sits inside it at (0,0,0); only the pivot spins (X axle)
+      const pivot = new THREE.Group(); pivot.name = 'warrig-standin-tire'; pivot.position.set(sx, R + T, 0); kit.add(pivot);
+      const w = new THREE.Group(); w.name = 'warrig-standin-tire-wheel'; w.position.set(0, 0, 0); pivot.add(w);
       const t = new THREE.Mesh(tg, rubber); t.rotation.y = Math.PI / 2; w.add(t);
       const r = new THREE.Mesh(rimG, rim); r.rotation.z = Math.PI / 2; w.add(r);
       const c = new THREE.Mesh(capG, neon); c.rotation.z = Math.PI / 2; w.add(c);
@@ -371,7 +373,7 @@ export class Game {
       if (big) for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; const l = new THREE.Mesh(lugG, lugM); l.position.set(0, Math.sin(a) * (R + T * 0.85), Math.cos(a) * (R + T * 0.85)); l.rotation.x = -a; w.add(l); }
       const light = new THREE.PointLight(accent, 2 * k, big ? 2.6 : 1.0); light.position.x = sx > 0 ? 0.15 : -0.15; w.add(light);
       const mats = [neon, arc, lugM, rim];
-      this.tires.push({ g: w, R: R + T, mats, base: mats.map((m) => m.emissiveIntensity), light, lb: light.intensity, last: null });
+      this.tires.push({ g: pivot, R: R + T, mats, base: mats.map((m) => m.emissiveIntensity), light, lb: light.intensity, last: null });
     }
   }
   tickTires(dt: number) {

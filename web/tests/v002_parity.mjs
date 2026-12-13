@@ -59,7 +59,7 @@ for (const r of rigs2) {
 }
 // ---- R3 wheel spin follows forward speed / radius, top of the tire moves forward
 await K('KeyW', true); await sim(60);
-const spin = await page.evaluate(() => { const g = window.__gm.game, d = g.wheelDrivers.find((x) => x.key === 'vixen').d, w = d.wheels[0].node;
+const spin = await page.evaluate(() => { const g = window.__gm.game, d = g.wheelDrivers.find((x) => x.key === "vixen").d, w = d.pivots[0]; // wheel fix 1207: the pivot spins, the wheel inside keeps its baked rotation
   const q0 = w.quaternion.clone(); g.update(1 / 60); const q1 = w.quaternion.clone(); const ang = 2 * Math.acos(Math.min(1, Math.abs(q0.dot(q1))));
   return { ang, fs: d.lastForwardSpeed, r: d.wheelRadius }; });
 check(Math.abs(spin.ang - spin.fs / spin.r / 60) < 0.02, `R3 wheel spin per tick ${spin.ang.toFixed(4)} rad = fs/r*dt ${(spin.fs / spin.r / 60).toFixed(4)} (fs ${spin.fs.toFixed(2)}, r ${spin.r.toFixed(3)})`);
