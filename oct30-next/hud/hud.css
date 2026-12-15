@@ -42,3 +42,14 @@
 #gmh-surge{position:absolute;text-align:center;color:#ffe070;font-weight:900;-webkit-text-stroke:1px #ff3d1f;opacity:0;text-shadow:0 0 8px #ff3d1f,0 2px 0 #000,0 0 3px #000;pointer-events:none}
 #gmh-surge.pop{animation:gmhsurgepop 1.4s ease-out}
 @keyframes gmhsurgepop{0%{opacity:1;transform:translateY(8px) scale(1.6)}70%{opacity:1;transform:translateY(-4px) scale(1.1)}100%{opacity:0;transform:translateY(-14px)}}
+/* 12-12 phone layout fixes: menus never clip on short landscape phones, touch pad hidden behind menus */
+.screen{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.screen>*{margin:auto}
+#app:has(#screen-title:not(.hidden)) #touch,#app:has(#screen-pause:not(.hidden)) #touch,#app:has(#screen-win:not(.hidden)) #touch,#app:has(#screen-lose:not(.hidden)) #touch,#app:has(#screen-howto:not(.hidden)) #touch,#app:has(#screen-credits:not(.hidden)) #touch{visibility:hidden}
+@media (max-height:500px){
+  .title-inner{padding:8px}
+  .gm1{font-size:20px}.gm2{font-size:54px}.gm-sub{font-size:20px;margin:4px -.5em 2px 0}.gm-tag{font-size:10px;margin-bottom:8px}
+  .title-inner .btn,.panel .btn{margin:5px auto;padding:8px 20px;font-size:17px;min-width:220px}
+  .studio img{width:120px}.studio-name{font-size:13px}.studio-tag{font-size:9px}
+  .panel{padding:12px 28px}.panel h2{font-size:34px;margin-bottom:4px}.panel .sub{margin-bottom:6px}.stats{margin:4px 0 8px;line-height:1.35}
+}

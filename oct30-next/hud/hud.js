@@ -13,7 +13,7 @@
   };
   var RADAR_RANGE = 40, SPEED_FULL = 11, COMBO_SLOTS = 17;
   var BASEURL = (document.currentScript && document.currentScript.src) ? document.currentScript.src.replace(/[^\/]*$/, '') : 'hud/';
-  var V = '?v=1207p';
+  var V = '?v=1207p';   // art cache key (unchanged)
   var NAMES = ['title', 'chaos', 'radar', 'panel_base', 'panel_art', 'btn_slingshot', 'btn_scream', 'btn_drift', 'btn_brake', 'btn_pause', 'btn_volume'];
   var imgs = {}, loaded = 0;
   NAMES.forEach(function (n) {
@@ -33,7 +33,7 @@
   window.addEventListener('keydown', function (e) { if (e.code === 'KeyM' && !e.repeat) { muted = !muted; el.btn_volume && el.btn_volume.classList.toggle('muted', muted); } });
 
   var ACTIONS = {
-    slingshot: {tap: 'KeyL'},
+    slingshot: {hold: 'KeyL'},                         // 12-12: hold = keep the muzzle scream pushing Kailee
     scream:    {tap: 'KeyK'},
     drift:     {hold: 'KeyC'},                         // 12-07: power-slide drift (hold) -> derby whip on release
     brake:     {hold: 'ShiftLeft'},
@@ -104,13 +104,13 @@
       titleW = 300 * u; titleLeft = (vw - titleW) / 2;
       chaosW = 190 * u; chaosL = titleLeft + titleW + 2 * u; chaosT = titleTop + 0.08 * titleW * tr[1] / tr[0];
       radarW = 200 * u; radarL = vw - radarW - 6;
-      panelW = 430 * u * 0.6; tile = Math.max(46, 63 * u); cols = 3;   // 12-07: panel 60% size, top-left
+      panelW = 430 * u * 0.6; tile = Math.max(touch ? 54 : 46, 63 * u); cols = 3;   // 12-12: bigger thumb targets on phones   // 12-07: panel 60% size, top-left
     } else {
       u = clamp(vw / 760, 0.4, 0.8);
       titleW = 0.40 * vw; titleLeft = 8;
       chaosW = 0.27 * vw; chaosL = 8 + (titleW - chaosW) / 2; chaosT = titleTop + titleW * tr[1] / tr[0] + 2;
       radarW = 0.30 * vw; radarL = vw - radarW - 6;
-      panelW = Math.min(0.62 * vw, 430) * 0.6; tile = Math.max(46, Math.min(56, 0.14 * vw)); cols = 2;
+      panelW = Math.min(0.62 * vw, 430) * 0.6; tile = Math.max(touch ? 54 : 46, Math.min(60, 0.15 * vw)); cols = 2;
     }
     var titleH = titleW * tr[1] / tr[0], chaosH = chaosW * cr[1] / cr[0], radarH = radarW * rr[1] / rr[0];
     var panelH = panelW * GEO.panel.h / GEO.panel.w;
