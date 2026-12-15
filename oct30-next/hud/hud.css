@@ -53,3 +53,7 @@
   .studio img{width:120px}.studio-name{font-size:13px}.studio-tag{font-size:9px}
   .panel{padding:12px 28px}.panel h2{font-size:34px;margin-bottom:4px}.panel .sub{margin-bottom:6px}.stats{margin:4px 0 8px;line-height:1.35}
 }
+
+/* 12-14: banners fit a phone held upright (long names like HYPERDRIVE / CRANE YARD were cut off) */
+#banner{font-size:min(64px,11vw);padding:0 8px}
+#banner small{font-size:min(22px,4.6vw);letter-spacing:min(.3em,1.2vw)}

@@ -220,7 +220,7 @@
     var kk = [Math.round(hp * 200), combo, Math.round(speed * 100), Math.round(chaos * 200)].join('|');
     if (kk !== lastKey) { lastKey = kk; drawPanel(hp, combo, speed, chaos); }
     var full = g.chaos >= 100; if (el.ringglow.classList.contains('on') !== full) el.ringglow.classList.toggle('on', full);
-    var sc = g.stats.kos * 100 + g.stats.slingKos * 50 + g.stats.splashKos * 50;
+    var sc = g.stats.kos * 100 + g.stats.slingKos * 50 + g.stats.splashKos * 50 + (g.gm3 ? g.gm3.trickTotal || 0 : 0);   // Level 2 tricks count too
     if (sc !== lastScore) { el.score.textContent = ('000000' + sc).slice(-Math.max(6, String(sc).length)); if (lastScore >= 0) { el.score.classList.remove('pop'); void el.score.offsetWidth; el.score.classList.add('pop'); } lastScore = sc; }
     var kf = document.getElementById('gmh-kf'); if (kf) kf.style.width = Math.round(clamp(kHp, 0, 1) * 100) + '%';
     el.kailee.classList.toggle('down', !!g.k.downed);

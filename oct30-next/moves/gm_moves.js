@@ -30,7 +30,9 @@
 
   function install(G, X) {
     if (G.gm2) return;
-    var V3 = X.V3, PA = X.PA, LP = X.lP, NA = X.NA, XA = X.XA;
+    var V3 = X.V3, PA = X.PA, LP = X.lP;
+    function XAf() { return X.getBounds ? X.getBounds()[0] : X.XA; }   // dock / level x limits (Level 2 widens them)
+    function NAf() { return X.getBounds ? X.getBounds()[1] : X.NA; }
     var TAU = Math.PI * 2;
     var COL = {
       pink: 0xff1fcf, hot: 0xff4fd8, white: 0xffffff, red: 0xff2a3a, gold: 0xffc23a, cyan: 0x50f0ff,
@@ -179,8 +181,8 @@
     // ground cracks + scorch (ground pound)
     var crackGeo = new X.Plane(1, 0.09).rotateX(-Math.PI / 2).translate(0.5, 0, 0), cracks = [];
     var scorch = new X.Mesh(new X.Circle(1, 40).rotateX(-Math.PI / 2), new X.Basic({ color: 0x0a0006, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    scorch.position.y = 0.025; scorch.visible = false; scene.add(scorch); var scorchT = 0;
-    for (var ci = 0; ci < 12; ci++) { var cm = new X.Mesh(crackGeo, addMat(COL.hot, 0)); cm.renderOrder = 9; cm.visible = false; scene.add(cm); cracks.push({ mesh: cm, t: 0, len: 1 }); }
+    scorch.position.y = 0.025; scorch.visible = false; scorch.userData.gmKeep = true; scene.add(scorch); var scorchT = 0;
+    for (var ci = 0; ci < 12; ci++) { var cm = new X.Mesh(crackGeo, addMat(COL.hot, 0)); cm.renderOrder = 9; cm.visible = false; cm.userData.gmKeep = true; scene.add(cm); cracks.push({ mesh: cm, t: 0, len: 1 }); }
     function crackBurst(pos, radius) {
       scorch.visible = true; scorch.position.x = pos.x; scorch.position.z = pos.z; scorch.scale.setScalar(radius * 0.55); scorchT = 2.2;
       var a0 = Math.random() * TAU;
@@ -220,7 +222,7 @@
     (function () {
       var g = new X.Torus(1, 0.05, 8, 44);
       for (var i = 0; i < 8; i++) {
-        var m = new X.Mesh(g, addMat(i % 3 === 2 ? COL.white : i % 2 ? COL.cyan : COL.pink, 0)); m.renderOrder = 12; m.visible = false; scene.add(m);
+        var m = new X.Mesh(g, addMat(i % 3 === 2 ? COL.white : i % 2 ? COL.cyan : COL.pink, 0)); m.renderOrder = 12; m.visible = false; m.userData.gmKeep = true; scene.add(m);
         var y = 1 - (i + 0.5) / 8 * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
         resRings.push({ mesh: m, axis: new V3(Math.cos(th) * r, y, Math.sin(th) * r).normalize(), spin: (i % 2 ? 1 : -1) * (3 + i * 0.4), ang: 0 });
       }
@@ -270,7 +272,7 @@
     function alive(e) { return e && e.state !== 'dead' && e.state !== 'spawn'; }
     function claimed(e) { return !!e.gmFinBy || (e.gmFinTarget && G.time - (e.gmFinTargetT || 0) < 4); }
     function finishable(e) {
-      if (!alive(e) || e.gmFinBy) return false;
+      if (!alive(e) || e.gmFinBy || e.gmNoFinish) return false;
       if (e.def.kind === 'falcon') return e.hp <= e.maxHp * 0.3;
       return e.hp <= e.maxHp * 0.35 || (e.gmGuardT || 0) > 0;
     }
@@ -305,7 +307,7 @@
       if (!e || e.state === 'dead') return;
       e.gmFinBy = null;
       shatterBurst(chest(e, T3), hex, hex2 || COL.white, 18, 1.1);
-      O.hurt.call(G, e, 9999, T2.set(e.pos.x - V.pos.x, 0, e.pos.z - V.pos.z).normalize().clone(), 8, { source: source, stagger: 1, up: 6, heavy: true, color: hex, gmFin: true });
+      G.hurt(e, 9999, T2.set(e.pos.x - V.pos.x, 0, e.pos.z - V.pos.z).normalize().clone(), 8, { source: source, stagger: 1, up: 6, heavy: true, color: hex, gmFin: true });
       if (e.state === 'dead' && e.def.kind !== 'falcon') e.cm.root.visible = false;
       G.dmg.spawn(chest(e, T3).setY(e.y + 2.4), 'FINISHED', 'big');
     }
@@ -314,11 +316,11 @@
       if (!S.cam) S.cam = { pos: new V3(), look: new V3(), cur: new V3(), curLook: new V3(), fov: 64, cut: true, k: 8 };
       S.cam.pos.copy(pos); S.cam.look.copy(look); S.cam.fov = fov || 64; S.cam.k = k || 8; if (cut) S.cam.cut = true;
     }
-    function keepOnDock(p) { p.x = clamp(p.x, XA + 0.8, NA + 3); return p; }
+    function keepOnDock(p) { p.x = clamp(p.x, XAf() + 0.8, NAf() + 3); return p; }
     function sideFor(center, dir, dist) {        // pick the camera side that stays over the dock
       var rx = -dir.z, rz = dir.x;
       var a = center.x + rx * dist, b = center.x - rx * dist;
-      var okA = a > XA + 1 && a < NA - 0.5, okB = b > XA + 1 && b < NA - 0.5;
+      var okA = a > XAf() + 1 && a < NAf() - 0.5, okB = b > XAf() + 1 && b < NAf() - 0.5;
       return okA || !okB ? 1 : -1;
     }
 
@@ -425,7 +427,7 @@
         if (crush) crushed.push(e);
         var f = 1 - clamp(d / (radius + e.radius), 0, 1) * 0.55;
         var dir = T2.set(e.pos.x - at.x, 0, e.pos.z - at.z); if (dir.lengthSq() < 1e-4) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5); dir.normalize();
-        O.hurt.call(G, e, Math.round(dmg * f + (crush ? 38 : 0)), dir.clone(), (crush ? 6 : 12) * power * f, { source: 'vixen', stagger: 1.1, up: crush ? 6 : 3 + 1.6 * power, heavy: true, color: COL.hot });
+        G.hurt(e, Math.round(dmg * f + (crush ? 38 : 0)), dir.clone(), (crush ? 6 : 12) * power * f, { source: 'vixen', stagger: 1.1, up: crush ? 6 : 3 + 1.6 * power, heavy: true, color: COL.hot });
         if (e.state !== 'dead' && e.def.kind !== 'falcon') e.gmGuardT = 3.2;
       }
       for (var j = 0; j < G.proj.list.length; j++) { var pr = G.proj.list[j]; if (pr.active && pr.team === 'enemy' && flatDist(pr.pos, at) < radius) { pr.active = false; pr.mesh.visible = false; } }
@@ -487,7 +489,7 @@
         var k = clamp(f.t / 1.05, 0, 1), rr = R - 0.7 * k;
         f.a = f.a0 + f.sgn * k * TAU * 1.1;
         var x = c.x + Math.sin(f.a) * rr, z = c.z + Math.cos(f.a) * rr;
-        x = clamp(x, XA + 0.6, NA - 0.6);
+        x = clamp(x, XAf() + 0.6, NAf() - 0.6);
         var px = V.pos.x, pz = V.pos.z;
         V.pos.set(x, 0, z); V.y = 0;
         V.vel.set((x - px) / Math.max(rdt, 1e-3), 0, (z - pz) / Math.max(rdt, 1e-3));
@@ -510,7 +512,7 @@
       } else if (f.phase === 'lift') {
         var q2 = ease(f.t / 0.5);
         // glide to a spot 2.2 m in front of the target and face it
-        T3.set(c.x + Math.sin(f.endA) * 2.2, 0, c.z + Math.cos(f.endA) * 2.2); T3.x = clamp(T3.x, XA + 0.6, NA - 0.6);
+        T3.set(c.x + Math.sin(f.endA) * 2.2, 0, c.z + Math.cos(f.endA) * 2.2); T3.x = clamp(T3.x, XAf() + 0.6, NAf() - 0.6);
         V.pos.lerp(T3, Math.min(1, rdt * 10)); V.vel.multiplyScalar(0.8);
         V.heading = Math.atan2(c.x - V.pos.x, c.z - V.pos.z); G.p.turn = 0; V.anim.setBase('Brake', 1);
         f.lift = 1.4 * q2;
@@ -558,12 +560,12 @@
           G.trans.ring(c, COL.pink, 0.5, 9, 0.6); G.trans.ring(c, COL.white, 0.4, 6.5, 0.45); G.trans.ring(c, COL.cyan, 0.3, 11, 0.8, 0.5);
           resRings.forEach(function (r) { r.blow = true; });
           var dying = e; e.gmFinBy = null;
-          O.hurt.call(G, dying, 9999, dirOf(V.heading, new V3()), 22, { source: 'vixen', stagger: 1, up: 9, heavy: true, color: COL.white, gmFin: true });
+          G.hurt(dying, 9999, dirOf(V.heading, new V3()), 22, { source: 'vixen', stagger: 1, up: 9, heavy: true, color: COL.white, gmFin: true });
           if (dying.def.kind !== 'falcon') dying.cm.root.visible = false;
           for (var n = 0; n < G.enemies.length; n++) {
             var o = G.enemies[n]; if (o === dying || !alive(o) || o.gmFinBy) continue;
             var dd = flatDist(o.pos, c); if (dd > 8.5) continue;
-            O.hurt.call(G, o, Math.round(34 * (1 - dd / 12)), T2.set(o.pos.x - c.x, 0, o.pos.z - c.z).normalize().clone(), 18, { source: 'vixen', stagger: 1.4, up: 5, heavy: true, color: COL.white });
+            G.hurt(o, Math.round(34 * (1 - dd / 12)), T2.set(o.pos.x - c.x, 0, o.pos.z - c.z).normalize().clone(), 18, { source: 'vixen', stagger: 1.4, up: 5, heavy: true, color: COL.white });
             if (o.state !== 'dead' && o.def.kind !== 'falcon') o.gmGuardT = 3.2;
           }
           G.shake(0.9); G.dmg.spawn(T1.setY(3), 'DEAD AIR', 'big');
@@ -633,7 +635,7 @@
         if (d <= 1.75 || s.t > 0.5) { s.phase = 'slide'; s.t = 0; s.start.copy(K.pos); snd(function () { PA.whiff(); }); K.anim.setBase('Brake', 1); }
       } else if (s.phase === 'slide') {
         var u = ease(s.t / 0.34);
-        K.pos.copy(s.start).addScaledVector(s.dir, 4 * u); K.pos.x = clamp(K.pos.x, XA + 0.6, NA - 0.8);
+        K.pos.copy(s.start).addScaledVector(s.dir, 4 * u); K.pos.x = clamp(K.pos.x, XAf() + 0.6, NAf() - 0.8);
         K.vel.copy(s.dir).multiplyScalar(14 * (1 - u));
         K.cm.pivot.rotation.x += (-1.05 - K.cm.pivot.rotation.x) * Math.min(1, dt * 22); K.cm.pivot.position.y = -0.18;
         blades(3);
@@ -657,7 +659,7 @@
         if (s.t >= 0.6) { K.cm.pivot.rotation.x = 0; K.cm.pivot.position.y = 0; S.kfin = null; if (e.gmFinBy === 'kailee') e.gmFinBy = null; }
       }
       // Kailee stays out of the water
-      K.pos.x = clamp(K.pos.x, XA + 0.6, NA - 0.8); K.y = 0; K.vy = 0; K.grounded = true;
+      K.pos.x = clamp(K.pos.x, XAf() + 0.6, NAf() - 0.8); K.y = 0; K.vy = 0; K.grounded = true;
     }
     function slipEnemy(e, dt) {
       var s = S.kfin; if (!s || s.e !== e) { e.gmFinBy = null; return; }
@@ -831,14 +833,14 @@
           if (e.state === 'dead' || e.gmFinBy || sl.hit.has(e) || flatDist(e.pos, k.pos) >= 2.4 + e.radius) continue;
           sl.hit.add(e);
           var kd = T1.set(e.pos.x - k.pos.x, 0, e.pos.z - k.pos.z).normalize().multiplyScalar(0.5).add(dir).normalize();
-          O.hurt.call(this, e, Math.round((e.def.kind === 'falcon' ? 150 : 95) * hitMul), kd.clone(), 24 * Math.min(1.8, hitMul), { source: 'sling', stagger: 1.5, up: 7, heavy: true, color: 16736480 });
+          this.hurt(e, Math.round((e.def.kind === 'falcon' ? 150 : 95) * hitMul), kd.clone(), 24 * Math.min(1.8, hitMul), { source: 'sling', stagger: 1.5, up: 7, heavy: true, color: 16736480 });
           chest(e, T2); this.particles.burst(T2, 20, PC.white, 9, 0.24, 0.4, -8, 0.8); this.trans.ring(e.pos, COL.pink, 0.3, 3, 0.35);
           if (e.state === 'dead') { shatterBurst(T2, COL.pink, COL.hot, 12, 1); }
           this.shake(0.35);
           if (!sl.firstHit) { sl.firstHit = true; this.hitstop = 0.09; S.microSlow = 0.16; snd(function () { PA.impact(); }); this.dmg.spawn(T2.setY(e.y + 2.8), hitMul > 1.05 ? 'SHATTER x' + hitMul.toFixed(1) : 'SHATTER', 'big'); }
         }
         var wall = this.world.colliders.some(function (q) { return q.active && k.pos.x > q.minX - 0.4 && k.pos.x < q.maxX + 0.4 && k.pos.z > q.minZ - 0.4 && k.pos.z < q.maxZ + 0.4 && q.h > 1; });
-        k.pos.x = clamp(k.pos.x, XA + 0.6, NA - 0.6);
+        k.pos.x = clamp(k.pos.x, XAf() + 0.6, NAf() - 0.6);
         // tracking shot alongside her
         var side = s.side, rx = -dir.z * side, rz = dir.x * side;
         shot(keepOnDock(T1.copy(k.pos).addScaledVector(dir, -1.6).add(T2.set(rx * 4.2, 0, rz * 4.2)).setY(1.7)), T3.copy(k.pos).addScaledVector(dir, 2.6).setY(0.95), 62 + (s.speed - 36) * 0.3, s.t < P * 1.5, 16);
@@ -854,7 +856,7 @@
           for (var m = 0; m < this.enemies.length; m++) {
             var o = this.enemies[m]; if (o.state === 'dead' || o.gmFinBy) continue;
             var ox = o.pos.x - k.pos.x, oz = o.pos.z - k.pos.z;
-            if (Math.hypot(ox, oz) < 4.5 * Math.min(1.4, lp)) O.hurt.call(this, o, Math.round(35 * lp), T2.set(ox, 0, oz).normalize().clone(), 14, { source: 'sling', stagger: 1, up: 5, heavy: true });
+            if (Math.hypot(ox, oz) < 4.5 * Math.min(1.4, lp)) this.hurt(o, Math.round(35 * lp), T2.set(ox, 0, oz).normalize().clone(), 14, { source: 'sling', stagger: 1, up: 5, heavy: true });
           }
         }
         return;
