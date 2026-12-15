@@ -99,7 +99,21 @@
     var tr = imgs.title.naturalWidth ? [imgs.title.naturalWidth, imgs.title.naturalHeight] : [563, 304];
     var cr = imgs.chaos.naturalWidth ? [imgs.chaos.naturalWidth, imgs.chaos.naturalHeight] : [338, 116];
     var rr = imgs.radar.naturalWidth ? [imgs.radar.naturalWidth, imgs.radar.naturalHeight] : [421, 418];
-    if (!portrait) {
+    var phone = touch || Math.min(vw, vh) <= 500;        // 12-14: phones get a much smaller HUD so you can see the game
+    document.body.classList.toggle('gm-phone', phone);
+    if (phone && !portrait) {
+      u = clamp(vh / 640, 0.4, 0.7);
+      titleW = clamp(0.26 * vh, 80, 130); titleLeft = (vw - titleW) / 2;
+      chaosW = clamp(0.20 * vh, 60, 100); chaosL = titleLeft + titleW + 2; chaosT = titleTop + 0.08 * titleW * tr[1] / tr[0];
+      radarW = clamp(0.21 * vh, 64, 110); radarL = vw - radarW - 6;
+      panelW = clamp(0.30 * vh, 96, 150); tile = 40; cols = 3;
+    } else if (phone) {
+      u = clamp(vw / 760, 0.4, 0.7);
+      titleW = clamp(0.26 * vw, 80, 130); titleLeft = 8;
+      chaosW = clamp(0.19 * vw, 60, 100); chaosL = 8 + (titleW - chaosW) / 2; chaosT = titleTop + titleW * tr[1] / tr[0] + 2;
+      radarW = clamp(0.21 * vw, 64, 110); radarL = vw - radarW - 6;
+      panelW = clamp(0.30 * vw, 96, 150); tile = 42; cols = 2;
+    } else if (!portrait) {
       u = clamp(Math.min(vw / 1150, vh / 640), 0.55, 1.15);
       titleW = 300 * u; titleLeft = (vw - titleW) / 2;
       chaosW = 190 * u; chaosL = titleLeft + titleW + 2 * u; chaosT = titleTop + 0.08 * titleW * tr[1] / tr[0];
@@ -116,13 +130,13 @@
     var panelH = panelW * GEO.panel.h / GEO.panel.w;
     setBox(el.title, titleLeft, titleTop, titleW, tr[0], tr[1]);
     setBox(el.chaos, chaosL, chaosT, chaosW, cr[0], cr[1]);
-    var fs = Math.max(14, chaosW * 0.17);
+    var fs = Math.max(phone ? 11 : 14, chaosW * 0.17);
     el.score.style.cssText += ';left:' + Math.round(chaosL) + 'px;top:' + Math.round(chaosT + chaosH + 1) + 'px;width:' + Math.round(chaosW) + 'px;font-size:' + Math.round(fs) + 'px';
     setBox(el.radar, radarL, radarT, radarW, rr[0], rr[1]);
     setBox(el.rcv, radarL, radarT, radarW, rr[0], rr[1]);
     var tlLeft = m, tlTop = m;
     if (portrait) { tlLeft = 8; tlTop = chaosT + chaosH + fs + 8; }
-    var panelL = tlLeft - 4, panelT = tlTop + 42;          // 12-07: under 'WAVE 1/4 / STAND BY', above the objective
+    var panelL = tlLeft - 4, panelT = tlTop + (phone ? 28 : 42);          // 12-07: under 'WAVE 1/4 / STAND BY', above the objective
     setBox(el.pcv, panelL, panelT, panelW, GEO.panel.w, GEO.panel.h);
     var pk = panelW / GEO.panel.w, rg = GEO.ring, ringR = (rg.r1 + 6) * S * pk;
     var gx = panelL + rg.cx * S * pk, gy = panelT + rg.cy * S * pk;
@@ -139,18 +153,18 @@
       b.style.left = Math.round(x0 + c * (tile + gap) + (tile - w) / 2) + 'px'; b.style.top = Math.round(y0 + r * (tile + gap) - (r === 0 ? 0 : 0)) + 'px'; b.style.width = Math.round(w) + 'px';
     });
     // Kailee mini bar (not in the art: ally health stays visible)
-    var kw = Math.max(90, panelW * 0.5);
-    var kTop = panelT + panelH + 2;                         // 12-07: Kailee bar right under the panel
+    var kw = Math.max(phone ? 64 : 90, panelW * 0.5);
+    var kTop = panelT + panelH + 2, objGap = phone ? 18 : 26;                         // 12-07: Kailee bar right under the panel
     el.kailee.style.left = Math.round(panelL + panelW * 0.28) + 'px'; el.kailee.style.top = Math.round(kTop) + 'px'; el.kailee.style.width = Math.round(kw) + 'px';
     // old-HUD text moves
     var wave = document.getElementById('hud-wave'), obj = document.getElementById('objective'), boss = document.getElementById('boss');
     if (wave) { wave.style.left = tlLeft + 'px'; wave.style.top = tlTop + 'px'; }
-    if (obj) { obj.style.left = tlLeft + 'px'; obj.style.top = Math.round(kTop + 26) + 'px'; obj.style.maxWidth = (portrait ? vw - 16 : Math.max(120, (vw - titleW) / 2 - 20)) + 'px'; }
-    if (boss) { boss.style.top = (portrait ? kTop + 70 : titleTop + titleH + 6) + 'px'; }
+    if (obj) { obj.style.left = tlLeft + 'px'; obj.style.top = Math.round(kTop + objGap) + 'px'; obj.style.maxWidth = (portrait ? (phone ? vw - radarW - 30 : vw - 16) : Math.max(120, (vw - titleW) / 2 - 20)) + 'px'; }
+    if (boss) { boss.style.top = (portrait ? kTop + (phone ? 52 : 70) : titleTop + titleH + 6) + 'px'; }
     // touch controls: stick above the panel, punch/hop above the buttons
     var stick = document.getElementById('stick'), tb = document.getElementById('tbtns');
-    if (stick) { stick.style.bottom = Math.round(m + 30) + 'px'; stick.style.left = '24px'; }   // 12-07: panel moved up, stick back to bottom-left
-    if (tb) { tb.style.right = (portrait ? m : Math.round(btnW + m + 18)) + 'px'; tb.style.bottom = Math.round(portrait ? btnH + m + 12 : m + 6) + 'px'; }
+    if (stick) { stick.style.bottom = Math.round(m + (phone ? 12 : 30)) + 'px'; stick.style.left = (phone ? 14 : 24) + 'px'; }   // 12-07: panel moved up, stick back to bottom-left
+    if (tb) { tb.style.right = (portrait ? m : Math.round(btnW + m + (phone ? 10 : 18))) + 'px'; tb.style.bottom = Math.round(portrait ? btnH + m + (phone ? 8 : 12) : m + 6) + 'px'; }
     var cr2 = document.getElementById('chaos-ready'); if (cr2 && touch) cr2.innerHTML = 'SHATTER-SLINGSHOT READY — TAP <b>SLINGSHOT</b>';
     dims = {vw: vw, vh: vh, portrait: portrait, touch: touch, panelW: panelW, radarW: radarW};
     lastKey = '';

@@ -266,6 +266,7 @@
       }).catch(function (e) {
         console.error('[gm-hyperdrive] could not start Level 2', e);
         L.starting = false; load.classList.remove('vis', 'on');
+        if (!fromWin) { G.setState('title'); var ls = document.getElementById('load-status'); if (ls) ls.textContent = 'Hyperdrive didn\u2019t load. Check your connection and try again.'; return; }
         G.state = 'playing'; O.win.call(G);
       });
     }
@@ -768,6 +769,20 @@
       if (L.slither && L.slither.gmS && L.slither.gmS.phase === 'last' && L.slither.gmS.window <= 0) openWindow(L.slither, 12);
       return O.update.call(this, A);
     };
+
+    // ---------------------------------------------------------------- Level Select (title screen)
+    var playBtn = document.getElementById('btn-play');
+    if (playBtn && !document.getElementById('btn-level2')) {
+      var lvlBtn = document.createElement('button');
+      lvlBtn.id = 'btn-level2'; lvlBtn.className = 'btn ghost'; lvlBtn.textContent = 'LEVEL 2 \u00b7 HYPERDRIVE';
+      lvlBtn.style.cssText = 'border-color:#ff1fcf;color:#ff1fcf;box-shadow:0 0 10px #ff1fcf44';
+      playBtn.insertAdjacentElement('afterend', lvlBtn);
+      lvlBtn.addEventListener('click', function () {
+        var ls = document.getElementById('load-status'); if (ls) ls.textContent = '';
+        playBtn.click();                     // same start as PLAY (sound on, fresh run), then skip the Dock
+        startLevel2(false);
+      });
+    }
 
     // ---------------------------------------------------------------- test hooks
     window.__gm3 = {

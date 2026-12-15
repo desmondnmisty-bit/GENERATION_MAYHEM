@@ -57,3 +57,27 @@
 /* 12-14: banners fit a phone held upright (long names like HYPERDRIVE / CRANE YARD were cut off) */
 #banner{font-size:min(64px,11vw);padding:0 8px}
 #banner small{font-size:min(22px,4.6vw);letter-spacing:min(.3em,1.2vw)}
+
+/* 12-14: phone HUD, much smaller (Misty: "you can't see anything"). body.gm-phone is set by hud.js on touch / small screens */
+body.gm-phone #wave-label{font-size:13px!important;letter-spacing:.06em}
+body.gm-phone #enemy-count{font-size:10px!important}
+body.gm-phone #objective{font-size:11px!important;padding:2px 7px!important;max-width:34vw}
+body.gm-phone #gmh-kailee{font-size:9px}
+body.gm-phone #gmh-kailee .kb{height:5px;margin-top:2px}
+body.gm-phone #boss{width:min(300px,42vw)!important}
+body.gm-phone #boss .bn{font-size:11px;letter-spacing:.14em}
+body.gm-phone #boss .bar{height:9px}
+body.gm-phone #boss .gm3-move{font-size:10px}
+body.gm-phone #boss .gm3-win span{font-size:10px}
+body.gm-phone #chaos-ready{font-size:12px!important}
+body.gm-phone #tbtns{gap:7px!important}
+body.gm-phone #tbtns button{width:52px!important;height:52px!important;font-size:11px!important;border-width:1.5px}
+body.gm-phone #tbtns button.gm2b{font-size:10px!important}
+body.gm-phone #stick{width:112px;height:112px}
+body.gm-phone #stick-knob{left:35px;top:35px;width:40px;height:40px}
+body.gm-phone #banner{font-size:min(48px,11vw,12vh)}
+body.gm-phone #banner small{font-size:min(16px,4.2vw)}
+body.gm-phone #gm2-fin{font-size:11px;padding:2px 6px 1px}
+@media (orientation:portrait){body.gm-phone #objective{max-width:60vw}}
+body.gm-phone #wave-label,body.gm-phone #enemy-count{text-shadow:0 1px 0 #000,0 0 4px #000,0 0 8px #000}
+@media (orientation:portrait){body.gm-phone #boss{width:min(320px,74vw)!important}body.gm-phone #boss .bn{letter-spacing:.08em}}
