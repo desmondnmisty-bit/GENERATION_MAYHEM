@@ -104,7 +104,7 @@
 
     // ---------------------------------------------------------------- loading
     function fetchBuf(name, onProgress) {
-      return fetch(BASE + FILES[name] + '?v=1214a').then(function (r) {
+      return fetch(BASE + FILES[name] + '?v=1214d').then(function (r) {
         if (!r.ok) throw new Error(FILES[name] + ' ' + r.status);
         var total = Number(r.headers.get('content-length')) || 0;
         if (!r.body || !total) return r.arrayBuffer().then(function (b) { onProgress(b.byteLength, b.byteLength); return b; });
