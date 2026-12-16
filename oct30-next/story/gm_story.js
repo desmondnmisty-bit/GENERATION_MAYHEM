@@ -145,11 +145,13 @@
     // ============================================================ rig + poses (works on the skate rig and Falcon's rig)
     var RIGS = {
       skate: { hips: 'pelvis', spine: ['spine_01', 'spine_02', 'spine_03'], head: 'head', uaL: 'upperarm_l', laL: 'lowerarm_l', hL: 'hand_l', uaR: 'upperarm_r', laR: 'lowerarm_r', hR: 'hand_r', thL: 'thigh_l', caL: 'calf_l', ftL: 'foot_l', thR: 'thigh_r', caR: 'calf_r', ftR: 'foot_r', lowL: 'wheel_l_02', lowR: 'wheel_r_02' },
-      mixamo: { hips: 'Hips', spine: ['Spine02', 'Spine01', 'Spine'], head: 'Head', uaL: 'LeftArm', laL: 'LeftForeArm', hL: 'LeftHand', uaR: 'RightArm', laR: 'RightForeArm', hR: 'RightHand', thL: 'LeftUpLeg', caL: 'LeftLeg', ftL: 'LeftFoot', thR: 'RightUpLeg', caR: 'RightLeg', ftR: 'RightFoot', lowL: 'LeftToeBase', lowR: 'RightToeBase' }
+      mixamo: { hips: 'Hips', spine: ['Spine02', 'Spine01', 'Spine', 'Spine1', 'Spine2'], head: 'Head', uaL: 'LeftArm', laL: 'LeftForeArm', hL: 'LeftHand', uaR: 'RightArm', laR: 'RightForeArm', hR: 'RightHand', thL: 'LeftUpLeg', caL: 'LeftLeg', ftL: 'LeftFoot', thR: 'RightUpLeg', caR: 'RightLeg', ftR: 'RightFoot', lowL: 'LeftToeBase', lowR: 'RightToeBase' }
     };
+    // Tripo/Mixamo exports name bones "mixamorig:LeftArm"; the loader strips the colon
+    RIGS.mixamorig = {}; Object.keys(RIGS.mixamo).forEach(function (k) { var v = RIGS.mixamo[k]; RIGS.mixamorig[k] = Array.isArray(v) ? v.map(function (n) { return 'mixamorig' + n; }) : 'mixamorig' + v; });
     function rigOf(actor) {
       if (actor.gm4rig) return actor.gm4rig;
-      var m = actor.gm4model || actor.cm.model, def = m.getObjectByName('upperarm_l') ? RIGS.skate : m.getObjectByName('LeftArm') ? RIGS.mixamo : null, r = { ok: false };
+      var m = actor.gm4model || actor.cm.model, def = m.getObjectByName('upperarm_l') ? RIGS.skate : m.getObjectByName('LeftArm') ? RIGS.mixamo : m.getObjectByName('mixamorigLeftArm') ? RIGS.mixamorig : null, r = { ok: false };
       if (actor.gm4model) { r.custom = true; r.rest = []; m.traverse(function (o) { if (o.isBone) r.rest.push([o, o.quaternion.clone()]); }); }
       if (def) {
         r.ok = true;
@@ -1015,6 +1017,7 @@
       ],
       cinder: {
         pre: [
+          L('cinder', 'Dolls! Off the boards — this one’s mine.'),
           L('cinder', 'Retired, right? Should’ve stayed in the rocking chair, Vixen. Your girl’s contract is burning a hole in my pocket.'),
           L('payton', 'Mama, that’s him. He’s got my name.', { emotion: 'scared' }),
           { choice: [
@@ -1133,7 +1136,8 @@
 
     // ============================================================ triggers in the arena
     var O = { resetRun: G.resetRun, retryWave: G.retryWave, spawnEnemy: G.spawnEnemy, update: G.update };
-    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; return r; };
+    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; return r; };
+    var CD_KEYS = ['cd06', 'cd04', 'cd03', 'cd02', 'cd01'];        // Cinder's crew skates the Dockyard wave before his 1-on-1
     G.retryWave = function () { var r = O.retryWave.apply(this, arguments); S.marked = {}; return r; };
     var BEAT_FOR_WAVE = { 1: 'cinder', 2: 'slick', 3: 'falcon' };
     G.spawnEnemy = function (letter, pos) {
@@ -1147,11 +1151,16 @@
           if (e.gm4beat === 'slick') dress(e, 'slick');
           else if (!e.gm4beat) dress(e, 'grunt');
         }
+        if (e && lvl === 1 && letter === 'v' && G.wave === 1) {
+          var ck = CD_KEYS[(S.cdN = (S.cdN || 0) + 1) % CD_KEYS.length];
+          if (!dress(e, ck)) e.gm4want = ck;          // still downloading: dressed as soon as it lands
+        }
       } catch (er) {}
       return e;
     };
     G.update = function (A) {
       var r = O.update.apply(this, arguments);
+      for (var wi = 0; wi < this.enemies.length; wi++) { var we = this.enemies[wi]; if (we.gm4want && we.state !== 'dead' && dress(we, we.gm4want)) we.gm4want = null; }
       if (this.state !== 'playing' || S.busy || S.mode) return r;
       var L3 = this.gm3;
       if (L3 && (L3.level !== 1 || L3.starting)) { S.pendingIntro = false; return r; }
@@ -1169,7 +1178,13 @@
     };
 
     // ============================================================ Misty's models (auto-rigged): Slick = Armored Sentinel, Dock grunts = Rusted Sentinel
-    var MODELS = { slick: { url: 'story/models/slick_armored_sentinel.glb?v=1216c', height: 2.0 }, grunt: { url: 'story/models/grunt_rusted_sentinel.glb?v=1216c', height: 2.25 } };
+    var MODELS = { slick: { url: 'story/models/slick_armored_sentinel.glb?v=1216c', height: 2.0 }, grunt: { url: 'story/models/grunt_rusted_sentinel.glb?v=1216c', height: 2.25 },
+      // the Cinderdolls (Cinder's skate crew) and the Crimson Viper Titan (Hyperdrive's big brute, ex-Hive)
+      cd06: { url: 'story/models/cinderdoll_06.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a }, cd04: { url: 'story/models/cinderdoll_04.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
+      cd03: { url: 'story/models/cinderdoll_03.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a }, cd02: { url: 'story/models/cinderdoll_02.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
+      cd01: { url: 'story/models/cinderdoll_01.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
+      titan: { url: 'story/models/titan_crimson_viper.glb?v=1216d', height: 3.0, brute: 1, glow: 0xff2a6a }
+    };
     function loadModel(key) {
       var M = MODELS[key]; if (M.p) return M.p;
       M.p = new Promise(function (res) {
@@ -1192,39 +1207,79 @@
     }
     var _bb0 = new V3(), _bb1 = new V3();
     function dress(actor, key) {
-      var M = MODELS[key]; if (!M.scene || actor.gm4model) return !!actor.gm4model;
+      var M = MODELS[key]; if (!M) return false;
+      if (!M.scene) { loadModel(key); return false; }
+      if (actor.gm4model) return true;
       var m = cloneSkinned(M.scene), lo = 1e9, hi = -1e9;
       m.updateMatrixWorld(true);
       m.traverse(function (o) { if (o.isMesh) { o.geometry.computeBoundingBox(); var b = o.geometry.boundingBox; lo = Math.min(lo, b.min.y); hi = Math.max(hi, b.max.y); } });
       var sc = M.height / Math.max(0.1, hi - lo); m.scale.setScalar(sc); m.position.y = -lo * sc;
       actor.cm.model.visible = false;
       actor.cm.pivot.add(m);
-      actor.gm4model = m; actor.gm4key = key; actor.gm4rig = null; actor.cm.height = M.height;
+      actor.gm4model = m; actor.gm4key = key; actor.gm4rig = null; actor.cm.height = M.height; actor.gm4y0 = m.position.y; actor.gm4low0 = null;
       actor.gm4mats = []; m.traverse(function (o) { if (o.isMesh) actor.gm4mats.push(o.material); });
-      actor.cm.root.traverse(function (o) { if (o.isLight || o.isGmVLight) { o.intensity *= 0.3; o.position.y = Math.max(o.position.y, M.height + 0.6); } });   // the enforcer's body glow washes her textures out
-      // arena life: walk cycle, swings, hits
+      actor.cm.root.traverse(function (o) {           // the stand-in's body glow washes the textures out: dim it, lift it, tint it to the crew
+        if (o.isLight || o.isGmVLight) { o.intensity *= 0.3; o.position.y = Math.max(o.position.y, M.height + 0.6); if (M.glow != null && o.color && o.color.setHex) o.color.setHex(M.glow); }
+      });
+      var of = actor.flash; actor.flash = function (c) { this.gm4fc = c == null ? 0xffffff : (c.getHex ? c.getHex() : c); return of.apply(this, arguments); };   // keep the telegraph colour
+      // arena life: skate/walk cycle, swings, hits
       var sv = actor.syncVisual;
       actor.syncVisual = function (dt, t) { sv.call(this, dt, t); if (!S.mode) arenaAnim(this, dt); };
       return true;
     }
+    // skaters: crouched derby stride — one skate pushes out and back while the other carries the weight
+    var SK_SUP = [0.5, -0.82, 0.12], SK_SUPc = [-0.32, -1, 0.04], SK_PUSH = [-0.32, -1, 0.5], SK_PUSHc = [-0.42, -1, 0.58];
+    function lerp3(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
+    function skatePose(sw, sp) {
+      var pl = Math.max(0, sw), pr = Math.max(0, -sw);
+      return P({ thL: lerp3(SK_SUP, SK_PUSH, pl), caL: lerp3(SK_SUPc, SK_PUSHc, pl), thR: lerp3(SK_SUP, SK_PUSH, pr), caR: lerp3(SK_SUPc, SK_PUSHc, pr),
+        uaL: [0.15 - 0.55 * sw, -0.85, 0.3], laL: [0.55, -0.25, 0.1 + 0.3 * sw], uaR: [0.15 + 0.55 * sw, -0.85, 0.3], laR: [0.55, -0.25, 0.1 - 0.3 * sw],
+        ln: 0.34 + Math.min(0.16, sp * 0.015), tw: sw * 0.22 });
+    }
+    var SK_COIL = null, SK_CHECK = null;
     function arenaAnim(e, dt) {
       if (!e.gm4model) return;
-      restPose(e);
-      var sp = Math.hypot(e.vel.x, e.vel.z), A = e.gm4anim || (e.gm4anim = { ph: 0 });
-      A.ph += dt * (2 + sp * 1.6);
-      var sw = Math.sin(A.ph) * Math.min(1, sp / 3), pose;
-      if (e.state === 'windup') pose = POSE.crossW;
-      else if (e.state === 'attack') pose = POSE.cross;
-      else if (e.state === 'stagger' || e.state === 'recover') pose = POSE.hit;
-      else if (e.state === 'pin') pose = POSE.grab;
-      else if (e.state === 'dead') pose = POSE.daze;
-      else {
-        pose = P({ thL: [0.55 * sw, -1, 0.05], caL: [0.25 * sw - 0.1, -1, 0], thR: [-0.55 * sw, -1, 0.05], caR: [-0.25 * sw - 0.1, -1, 0],
-          uaL: [-0.45 * sw, -1, 0.25], laL: [0.4, -0.6, 0], uaR: [0.45 * sw, -1, 0.25], laR: [0.4, -0.6, 0], ln: 0.12 + sp * 0.02, tw: sw * 0.15 });
+      var M = MODELS[e.gm4key] || {}, m = e.gm4model;
+      restPose(e); m.position.y = e.gm4y0;
+      var sp = Math.hypot(e.vel.x, e.vel.z), A = e.gm4anim || (e.gm4anim = { ph: Math.random() * 6 });
+      A.ph += dt * (M.skate ? 1.6 + sp * 0.55 : M.brute ? 1.5 + sp * 1.1 : 2 + sp * 1.6);
+      var sw = Math.sin(A.ph) * Math.min(1, sp / (M.skate ? 2.5 : 3)), pose;
+      if (M.skate) {
+        if (!SK_COIL) { SK_COIL = mix(skatePose(0, 0), POSE.crossW, 0.6); SK_COIL.tw = -0.75; SK_COIL.ln = 0.5; SK_CHECK = mix(skatePose(0, 0), POSE.slam, 0.75); SK_CHECK.tw = 0.8; }
+        if (e.state === 'windup') pose = SK_COIL;
+        else if (e.state === 'attack' || e.state === 'dash') pose = SK_CHECK;
+        else if (e.state === 'pounce') pose = POSE.jump;
+        else if (e.state === 'stagger' || e.state === 'recover') pose = POSE.hit;
+        else if (e.state === 'pin') pose = POSE.grab;
+        else if (e.state === 'dead') pose = POSE.daze;
+        else pose = skatePose(sw, sp);
+      } else {
+        if (e.state === 'windup') pose = M.brute ? POSE.lanceW : POSE.crossW;
+        else if (e.state === 'attack') pose = M.brute ? POSE.slam : POSE.cross;
+        else if (e.state === 'stagger' || e.state === 'recover') pose = POSE.hit;
+        else if (e.state === 'pin') pose = POSE.grab;
+        else if (e.state === 'dead') pose = POSE.daze;
+        else {
+          pose = P({ thL: [0.55 * sw, -1, 0.05], caL: [0.25 * sw - 0.1, -1, 0], thR: [-0.55 * sw, -1, 0.05], caR: [-0.25 * sw - 0.1, -1, 0],
+            uaL: [-0.45 * sw, -1, 0.25], laL: [0.4, -0.6, 0], uaR: [0.45 * sw, -1, 0.25], laR: [0.4, -0.6, 0], ln: (M.brute ? 0.22 : 0.12) + sp * 0.02, tw: sw * (M.brute ? 0.25 : 0.15) });
+        }
       }
-      applyPose(e, pose, 0.9);
+      // blend between states so a check or a stagger doesn't snap
+      A.pose = mix(A.pose || pose, pose, Math.min(1, dt * 14));
+      applyPose(e, A.pose, 0.9);
+      // keep the skates/feet on the floor when the knees bend
+      if (e.y <= 0.02 && e.state !== 'dead') {
+        e.cm.root.updateMatrixWorld(true);
+        var low = lowestY(e) - e.cm.root.position.y;
+        if (e.gm4low0 == null) { restPose(e); e.cm.root.updateMatrixWorld(true); e.gm4low0 = lowestY(e) - e.cm.root.position.y; applyPose(e, A.pose, 0.9); }
+        else m.position.y = e.gm4y0 + (e.gm4low0 - low) * 0.9;
+      }
+      // hit flash on her own materials (the stand-in's flash only reaches its hidden model)
+      var fv = e.flashT > 0 ? 0.32 : 0;
+      if (fv !== e.gm4fv || (fv && e.gm4fc !== e.gm4fcNow)) { e.gm4fv = fv; e.gm4fcNow = e.gm4fc; setFlash({ actor: e }, fv, e.gm4fc != null ? e.gm4fc : 0xffffff); }
     }
     loadModel('slick'); loadModel('grunt');
+    CD_KEYS.forEach(function (k) { loadModel(k); });     // ~4 MB; on the wire long before wave 2
 
     // ============================================================ arena camera: closer, so the characters read
     function camFit() {
@@ -1236,6 +1291,7 @@
     // ============================================================ test hooks
     window.__gm4 = {
       S: S, SCRIPT: SCRIPT, PROFILES: PROFILES,
+      load: function (k) { return MODELS[k] ? loadModel(k) : Promise.resolve(null); }, dress: function (a, k) { return dress(a, k); }, MODELS: MODELS,
       D: function () { return D; }, NORMALS: NORMALS, POSE: POSE, VSP: VIXEN_SP, startMove: function (f, m, k) { return startMove(f, m, k); },
       intro: function () { runIntro(); },
       fight: function (id) {        // jump straight into a fight: spawns the holder next to Vixen

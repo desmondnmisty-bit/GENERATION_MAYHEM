@@ -145,6 +145,7 @@
       return prefetch().then(function (b) {
         L.data = JSON.parse(new TextDecoder().decode(b.data));
         var jobs = ['world', 'slither', 'swarm', 'fang', 'cobra', 'hive'].map(function (n) { return parseGLB(b[n]).then(function (g) { L.models[n] = g.scene; }); });
+        if (window.__gm4 && window.__gm4.load) jobs.push(window.__gm4.load('titan'));
         jobs.push(new Promise(function (res) {
           var img = new Image(); var url = URL.createObjectURL(new Blob([b.sky], { type: 'image/jpeg' }));
           img.onload = function () { var t = new X.TexLoader().load(url, function () { res(); }); t.mapping = 303; t.colorSpace = 'srgb'; L.sky = t; };
@@ -303,7 +304,7 @@
       swarm: { letter: 'v', hp: 45, speed: 6.8, height: 2, label: 'SCAR SWARM' },
       fang: { letter: 'v', hp: 60, speed: 7.6, height: 2, label: 'JET FANG' },
       cobra: { letter: 'v', hp: 50, speed: 5.6, height: 2, label: 'HOOD STRIKE' },
-      hive: { letter: 'e', hp: 180, speed: 4.8, height: 3, label: 'HEX NEST' },
+      hive: { letter: 'e', hp: 180, speed: 4.8, height: 3, label: 'CRIMSON TITAN' },
       slither: { letter: 'e', hp: 900, speed: 6, height: 2.3, label: 'SLITHER' }
     };
     function dressEnemy(e, kind) {
@@ -311,6 +312,8 @@
       e.gmHD = kind; e.def = Object.assign({}, e.def, { speed: cfg.speed, hp: cfg.hp, poise: kind === 'slither' ? 999 : kind === 'hive' ? 40 : e.def.poise });
       e.hp = e.maxHp = cfg.hp;
       if (kind === 'hive') e.radius = 0.75; if (kind === 'slither') e.radius = 0.85;
+      // the Hive is now Misty's Crimson Viper Titan: rigged, posed by the story module
+      if (kind === 'hive' && window.__gm4 && window.__gm4.dress && window.__gm4.dress(e, 'titan')) return;
       if (!src) return;
       var m = src.clone(true);
       // fit to height from the geometry bounds
