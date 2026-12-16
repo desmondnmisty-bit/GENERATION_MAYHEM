@@ -133,6 +133,7 @@
       list.forEach(function (a) {
         if (!a || !a.cm) return;
         a.cm.root.traverse(function (o) {
+          if ((o.isLight || o.isGmVLight) && o.visible) { o.visible = false; decor.push(o); return; }
           if (!o.isMesh || !o.visible || o.isSkinnedMesh && !(o.material && o.material.side === 1)) return;
           var m = o.material, ring = o.geometry && o.geometry.type === 'RingGeometry';
           if ((m && m.side === 1 && !o.isSkinnedMesh) || (m && m.side === 1 && o.isSkinnedMesh) || ring) { o.visible = false; decor.push(o); }
@@ -148,7 +149,8 @@
     };
     function rigOf(actor) {
       if (actor.gm4rig) return actor.gm4rig;
-      var m = actor.cm.model, def = m.getObjectByName('upperarm_l') ? RIGS.skate : m.getObjectByName('LeftArm') ? RIGS.mixamo : null, r = { ok: false };
+      var m = actor.gm4model || actor.cm.model, def = m.getObjectByName('upperarm_l') ? RIGS.skate : m.getObjectByName('LeftArm') ? RIGS.mixamo : null, r = { ok: false };
+      if (actor.gm4model) { r.custom = true; r.rest = []; m.traverse(function (o) { if (o.isBone) r.rest.push([o, o.quaternion.clone()]); }); }
       if (def) {
         r.ok = true;
         Object.keys(def).forEach(function (k) { r[k] = Array.isArray(def[k]) ? def[k].map(function (n) { return m.getObjectByName(n); }).filter(Boolean) : m.getObjectByName(def[k]); });
@@ -248,6 +250,8 @@
       if (r.ok && r.head) return r.head.getWorldPosition(out);
       return out.set(actor.pos.x, actor.y + (actor.cm.height || 1.8) * 0.9, actor.pos.z);
     }
+    function restPose(actor) { var r = rigOf(actor); if (r.custom) r.rest.forEach(function (e) { e[0].quaternion.copy(e[1]); }); }
+    function animTick(actor, dt) { var r = rigOf(actor); if (r.custom) restPose(actor); else { try { actor.anim.update(dt); } catch (e) {} } }
     function pinHips(actor) {        // Falcon's clip carries hip travel; keep her body over her feet in close-ups
       var r = rigOf(actor); if (r.ok && r.hips && r.hips.name === 'Hips') { r.hips.position.x = 0; r.hips.position.z = 0; }
     }
@@ -259,10 +263,20 @@
     // ============================================================ camera helpers
     var camPos = new V3(), camLook = new V3(), camPosT = new V3(), camLookT = new V3(), camRate = 4;
     function camSnap() { camPos.copy(camPosT); camLook.copy(camLookT); }
+    // a soft key light from the camera side so the character designs read in close-ups and fights
+    var keyLight = null;
+    function keyOn(on) {
+      try {
+        if (!keyLight && G.world.moon) { keyLight = new G.world.moon.constructor(0xfff0f6, 1.25); keyLight.castShadow = false; scene.add(keyLight.target); }
+        if (!keyLight) return;
+        if (on && !keyLight.parent) scene.add(keyLight); else if (!on && keyLight.parent) scene.remove(keyLight);
+      } catch (e) {}
+    }
     function camTick(dt) {
       var k = Math.min(1, dt * camRate);
       camPos.lerp(camPosT, k); camLook.lerp(camLookT, k);
       cam.position.copy(camPos); cam.lookAt(camLook);
+      if (keyLight && keyLight.parent) { keyLight.position.copy(camPos).add(_v.set(0, 2.2, 0)); keyLight.target.position.copy(camLook); keyLight.target.updateMatrixWorld(); }
       if (Math.abs(cam.fov - S.fov) > 0.05) { cam.fov += (S.fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); }
       if (S.shakeT > 0) { S.shakeT -= dt; var m = S.shakeT * S.shakeA; cam.position.x += (Math.random() - 0.5) * m; cam.position.y += (Math.random() - 0.5) * m; }
     }
@@ -279,7 +293,7 @@
       camLookT.copy(_hp).add(_v.set(0, -0.08 * k - (wide ? 0.4 : 0), 0));
     }
     function faceTo(actor, target) { if (!actor || !target) return; actor.heading = Math.atan2(target.pos.x - actor.pos.x, target.pos.z - actor.pos.z); actor.cm.root.rotation.y = actor.heading; }
-    function idleTick(list, dt) { list.forEach(function (a) { if (a && a.anim && a.cm.root.visible) { try { a.anim.update(dt); } catch (e) {} pinHips(a); applyPose(a, POSE.guard, 0.35); } }); }
+    function idleTick(list, dt) { list.forEach(function (a) { if (a && a.anim && a.cm.root.visible) { animTick(a, dt); pinHips(a); applyPose(a, POSE.guard, 0.35); } }); }
 
     // ============================================================ dialogue
     var typing = null, advanceFn = null;
@@ -356,6 +370,7 @@
     }
     function storyMode(on, castList) {
       document.body.classList.toggle('gm4-story', on);
+      keyOn(on);
       if (on) {
         G.setState('gm4_story'); S.fov = 42;
         runLoop('story', function (dt) { idleTick(castList, dt); camTick(dt); });
@@ -823,7 +838,7 @@
       if (s === 'dash') return mix(POSE.guard, POSE.slam, 0.4);
       return POSE.guard;
     }
-    function setFlash(f, v, col) { (f.actor.cm.mats || []).forEach(function (m) { var u = m.userData; if (u && u.flash) { u.flash.value = v; if (col != null && u.flashColor) u.flashColor.value.setHex(col); } }); }
+    function setFlash(f, v, col) { (f.actor.gm4mats || []).forEach(function (m) { if (!m.emissive) return; if (m.userData.e0 == null) { m.userData.e0 = m.emissive.getHex(); m.userData.ei0 = m.emissiveIntensity; } if (v > 0) { if (col != null) m.emissive.setHex(col); m.emissiveIntensity = v * 1.6; } else { m.emissive.setHex(m.userData.e0); m.emissiveIntensity = m.userData.ei0; } }); (f.actor.cm.mats || []).forEach(function (m) { var u = m.userData; if (u && u.flash) { u.flash.value = v; if (col != null && u.flashColor) u.flashColor.value.setHex(col); } }); }
     function hitFlash(f, col, t) { f.flashT = t; f.flashMax = t; setFlash(f, 0.85, col); }
     function flashTick(f, dt) { if (f.flashT > 0) { f.flashT -= dt; setFlash(f, f.flashT > 0 ? 0.85 * f.flashT / f.flashMax : 0); } }
     var _wp = new V3();
@@ -841,7 +856,7 @@
       else if (f.state === 'air') lie = 0.45;
       cm.pivot.rotation.x = -1.45 * lie; cm.pivot.position.y = 0.15 * lie;
       if (f.state === 'daze' || f.state === 'fin') cm.pivot.rotation.z = Math.sin(D.clock * 3) * 0.08; else cm.pivot.rotation.z = 0;
-      try { a.anim.update(dt); } catch (e) {}
+      animTick(a, dt);
       pinHips(a);
       var target = poseFor(f);
       f.poseNow = mix(f.poseNow || target, target, Math.min(1, dt * (f.state === 'atk' ? 30 : 14)));
@@ -964,7 +979,7 @@
         $('.p1n').style.color = COL.vixen;
         [V, oppActor].forEach(function (a) { resetVisual(a); a.cm.root.visible = true; a.vel.set(0, 0, 0); a.gm4rig = null; });
         isolate([V, oppActor]); hideDecor([oppActor]);
-        document.body.classList.remove('gm4-story'); document.body.classList.add('gm4-duel');
+        document.body.classList.remove('gm4-story'); document.body.classList.add('gm4-duel'); keyOn(true);
         G.setState('gm4_duel');
         buildPad(); padState = {}; padHit = {};
         announce('VIXEN <span style="color:#ff1fcf">vs</span> ' + prof.name, prof.full, 1.7);
@@ -1068,7 +1083,7 @@
       camPosT.copy(cam.position); camLookT.copy(V.pos).setY(1.2); camSnap();
     }
     function backToArena() {
-      stopLoop(); unisolate();
+      stopLoop(); unisolate(); keyOn(false);
       document.body.classList.remove('gm4-story', 'gm4-duel');
       [V, G.kailee].concat((G.allies || []).map(function (a) { return a.a; })).forEach(function (a) { if (a) { resetVisual(a); a.vel.set(0, 0, 0); a.y = 0; a.vy = 0; } });
       G.camInit = false; G.setState('playing');
@@ -1128,6 +1143,10 @@
         if (e && lvl === 1 && beat && !S.done[beat] && !S.marked[beat] && ((beat === 'falcon' && letter === 'f') || (beat !== 'falcon' && letter === 'e'))) {
           S.marked[beat] = e; e.gm4beat = beat; e.gm4T = 0;
         }
+        if (e && lvl === 1 && letter === 'e') {
+          if (e.gm4beat === 'slick') dress(e, 'slick');
+          else if (!e.gm4beat) dress(e, 'grunt');
+        }
       } catch (er) {}
       return e;
     };
@@ -1149,6 +1168,64 @@
       return r;
     };
 
+    // ============================================================ Misty's models (auto-rigged): Slick = Armored Sentinel, Dock grunts = Rusted Sentinel
+    var MODELS = { slick: { url: 'story/models/slick_armored_sentinel.glb?v=1216c', height: 2.0 }, grunt: { url: 'story/models/grunt_rusted_sentinel.glb?v=1216c', height: 2.25 } };
+    function loadModel(key) {
+      var M = MODELS[key]; if (M.p) return M.p;
+      M.p = new Promise(function (res) {
+        var ld = new X.GLTF(); if (window.MeshoptDecoder) ld.setMeshoptDecoder(window.MeshoptDecoder);
+        ld.load(M.url, function (g) { M.scene = g.scene; res(g.scene); }, undefined, function (e) { console.warn('[gm-story] model failed', key, e); res(null); });
+      });
+      return M.p;
+    }
+    function cloneSkinned(src) {       // shares geometry + textures, gets its own bones and materials
+      var clone = src.clone(true), sm = [], cm = [], bones = {};
+      src.traverse(function (o) { if (o.isSkinnedMesh) sm.push(o); });
+      clone.traverse(function (o) { if (o.isSkinnedMesh) cm.push(o); if (o.isBone) bones[o.name] = o; });
+      cm.forEach(function (m, i) {
+        var sk = sm[i].skeleton, list = sk.bones.map(function (b) { return bones[b.name]; });
+        m.bind(new sk.constructor(list, sk.boneInverses), sm[i].bindMatrix);
+        m.material = m.material.clone(); m.frustumCulled = false; m.castShadow = true;
+        var mt = m.material; if (mt.metalness != null) { mt.metalness = Math.min(mt.metalness, 0.3); mt.envMapIntensity = 0.3; if (mt.roughness != null) mt.roughness = Math.max(mt.roughness, 0.62); }
+      });
+      return clone;
+    }
+    var _bb0 = new V3(), _bb1 = new V3();
+    function dress(actor, key) {
+      var M = MODELS[key]; if (!M.scene || actor.gm4model) return !!actor.gm4model;
+      var m = cloneSkinned(M.scene), lo = 1e9, hi = -1e9;
+      m.updateMatrixWorld(true);
+      m.traverse(function (o) { if (o.isMesh) { o.geometry.computeBoundingBox(); var b = o.geometry.boundingBox; lo = Math.min(lo, b.min.y); hi = Math.max(hi, b.max.y); } });
+      var sc = M.height / Math.max(0.1, hi - lo); m.scale.setScalar(sc); m.position.y = -lo * sc;
+      actor.cm.model.visible = false;
+      actor.cm.pivot.add(m);
+      actor.gm4model = m; actor.gm4key = key; actor.gm4rig = null; actor.cm.height = M.height;
+      actor.gm4mats = []; m.traverse(function (o) { if (o.isMesh) actor.gm4mats.push(o.material); });
+      actor.cm.root.traverse(function (o) { if (o.isLight || o.isGmVLight) { o.intensity *= 0.3; o.position.y = Math.max(o.position.y, M.height + 0.6); } });   // the enforcer's body glow washes her textures out
+      // arena life: walk cycle, swings, hits
+      var sv = actor.syncVisual;
+      actor.syncVisual = function (dt, t) { sv.call(this, dt, t); if (!S.mode) arenaAnim(this, dt); };
+      return true;
+    }
+    function arenaAnim(e, dt) {
+      if (!e.gm4model) return;
+      restPose(e);
+      var sp = Math.hypot(e.vel.x, e.vel.z), A = e.gm4anim || (e.gm4anim = { ph: 0 });
+      A.ph += dt * (2 + sp * 1.6);
+      var sw = Math.sin(A.ph) * Math.min(1, sp / 3), pose;
+      if (e.state === 'windup') pose = POSE.crossW;
+      else if (e.state === 'attack') pose = POSE.cross;
+      else if (e.state === 'stagger' || e.state === 'recover') pose = POSE.hit;
+      else if (e.state === 'pin') pose = POSE.grab;
+      else if (e.state === 'dead') pose = POSE.daze;
+      else {
+        pose = P({ thL: [0.55 * sw, -1, 0.05], caL: [0.25 * sw - 0.1, -1, 0], thR: [-0.55 * sw, -1, 0.05], caR: [-0.25 * sw - 0.1, -1, 0],
+          uaL: [-0.45 * sw, -1, 0.25], laL: [0.4, -0.6, 0], uaR: [0.45 * sw, -1, 0.25], laR: [0.4, -0.6, 0], ln: 0.12 + sp * 0.02, tw: sw * 0.15 });
+      }
+      applyPose(e, pose, 0.9);
+    }
+    loadModel('slick'); loadModel('grunt');
+
     // ============================================================ arena camera: closer, so the characters read
     function camFit() {
       var portrait = innerHeight > innerWidth;
@@ -1164,7 +1241,7 @@
       fight: function (id) {        // jump straight into a fight: spawns the holder next to Vixen
         id = id || 'cinder';
         var e = O.spawnEnemy.call(G, id === 'falcon' ? 'f' : 'e', new V3(V.pos.x, 0, V.pos.z + 5));
-        e.state = 'idle'; runBeat(id, e); return e;
+        e.state = 'idle'; if (id === 'slick') dress(e, 'slick'); runBeat(id, e); return e;
       },
       info: function () {
         if (!D) return { mode: S.mode, busy: S.busy, state: G.state, stance: S.stance, done: S.done };
