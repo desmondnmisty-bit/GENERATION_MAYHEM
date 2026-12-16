@@ -277,6 +277,7 @@
       if (bossName) bossName.textContent = oldBossName; tick.style.display = 'none'; moveLine.style.display = 'none'; winEl.classList.remove('on');
     }
 
+    L.leave = function () { backToDock(); };          // Level 3 (The Foundry) leaves Hyperdrive this way
     var winH = document.querySelector('#screen-win h2'), winSub = document.querySelector('#screen-win .sub'), loseSub = document.querySelector('#screen-lose .sub');
     var oldText = [winH && winH.textContent, winSub && winSub.textContent, loseSub && loseSub.textContent];
     function setScreens(l2) {

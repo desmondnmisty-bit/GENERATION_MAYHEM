@@ -37,7 +37,7 @@
     function lerp(a, b, t) { return a + (b - a) * t; }
     function snd(f) { try { f(); } catch (e) {} }
     function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-    var COL = { vixen: '#ff2a4a', kailee: '#3aa0ff', brianna: '#1fbf7a', payton: '#b07cff', cinder: '#ff7a1f', slick: '#38e0c8', falcon: '#ffd36a', radio: '#16d9ff', narr: '#ffffff' };
+    var COL = { vixen: '#ff2a4a', kailee: '#3aa0ff', brianna: '#1fbf7a', payton: '#b07cff', cinder: '#ff7a1f', slick: '#38e0c8', falcon: '#ffd36a', twist: '#ff1fcf', tangle: '#ff7a1f', radio: '#16d9ff', narr: '#ffffff' };
     var touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
     // ============================================================ page bits
@@ -46,7 +46,7 @@
       '#gm4{position:absolute;inset:0;z-index:26;pointer-events:none;font-family:Impact,"Arial Black",sans-serif;color:#fff}',
       '#gm4 .bars i{position:absolute;left:0;right:0;height:0;background:#000;transition:height .35s}#gm4 .bars i.t{top:0}#gm4 .bars i.b{bottom:0}',
       'body.gm4-story #gm4 .bars i{height:9vh}',
-      'body.gm4-story #hud,body.gm4-duel #hud,body.gm4-story #touch,body.gm4-duel #touch,body.gm4-story #gmh,body.gm4-duel #gmh,body.gm4-story #tbtns,body.gm4-duel #tbtns,body.gm4-story #banner,body.gm4-duel #banner,body.gm4-story .gm2-fin,body.gm4-duel .gm2-fin,body.gm4-story #boss,body.gm4-duel #boss{visibility:hidden!important}',
+      'body.gm4-story #hud,body.gm4-duel #hud,body.gm4-story #touch,body.gm4-duel #touch,body.gm4-story #gmh,body.gm4-duel #gmh,body.gm4-story #tbtns,body.gm4-duel #tbtns,body.gm4-story #banner,body.gm4-duel #banner,body.gm4-story .gm2-fin,body.gm4-duel .gm2-fin,body.gm4-story #boss,body.gm4-duel #boss,body.gm4-story #gm-callout,body.gm4-duel #gm-callout{visibility:hidden!important}',
       '#gm4 .narr{position:absolute;inset:0;background:#000;display:none;align-items:center;justify-content:center;padding:8vw;text-align:center;pointer-events:auto}',
       '#gm4 .narr.on{display:flex}#gm4 .narr p{font:700 clamp(16px,3.4vmin,30px) Georgia,serif;letter-spacing:.04em;line-height:1.5;color:#f2e8ff;text-shadow:0 0 12px #ff1fcf55;max-width:820px}',
       '#gm4 .dlg{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(9vh + 8px);width:min(820px,94vw);background:linear-gradient(180deg,#0b0710ee,#140a18f2);border:1px solid #ff1fcf66;border-left:4px solid var(--c,#ff1fcf);padding:10px 14px 12px;display:none;pointer-events:auto;box-shadow:0 6px 30px #000a}',
@@ -67,6 +67,7 @@
       '#gm4 .dh .mt{height:6px;background:#0008;border:1px solid #ffffff55;margin-top:3px;width:62%;position:relative}#gm4 .dh .side.r .mt{margin-left:auto}#gm4 .dh .mt em{position:absolute;top:0;bottom:0;left:0;background:#16d9ff;box-shadow:0 0 6px #16d9ff}#gm4 .dh .side.r .mt em{left:auto;right:0}',
       '#gm4 .dh .mt.full em{background:#ffd36a;box-shadow:0 0 10px #ffd36a}',
       '#gm4 .dh .tm{width:clamp(40px,8vmin,64px);text-align:center;font-size:clamp(20px,5vmin,38px);text-shadow:0 0 8px #000}',
+      '#gm4 .dh .tg{display:none;margin-top:4px;align-items:center;gap:6px;justify-content:flex-end}#gm4 .dh .tg.on{display:flex}#gm4 .dh .tg span{font-size:clamp(10px,2vmin,13px);letter-spacing:.12em;text-shadow:0 1px 0 #000}#gm4 .dh .tg .h2{width:42%;height:7px;background:#2a0a12;border:1px solid #fff;position:relative}#gm4 .dh .tg .h2 em{position:absolute;top:0;bottom:0;right:0;background:#ffd36a}#gm4 .dh .tg.out span{text-decoration:line-through;opacity:.6}',
       '#gm4 .dh .st{font:900 10px Impact,Arial Black,sans-serif;letter-spacing:.16em;margin-top:3px;color:#ffd36a}',
       '#gm4 .ann{position:absolute;left:0;right:0;top:34%;text-align:center;font-size:clamp(34px,11vmin,92px);letter-spacing:.06em;color:#fff;text-shadow:0 0 18px #ff1fcf,0 4px 0 #000;opacity:0;transition:opacity .15s,transform .25s;transform:scale(1.2)}',
       '#gm4 .ann.on{opacity:1;transform:scale(1)}#gm4 .ann small{display:block;font-size:.32em;letter-spacing:.3em;color:#ffd36a}',
@@ -87,7 +88,7 @@
       '<div class="dlg"><div class="nm"></div><div class="tx"></div><div class="ch"></div><div class="nx">TAP ▸</div></div>' +
       '<div class="skip">SKIP ▸▸</div>' +
       '<div class="dh"><div class="row"><div class="side l"><div class="n p1n">VIXEN</div><div class="hp"><s class="p1s"></s><em class="p1h"></em></div><div class="mt p1m"><em></em></div><div class="st"></div></div>' +
-      '<div class="tm">60</div><div class="side r"><div class="n p2n"></div><div class="hp"><s class="p2s"></s><em class="p2h"></em></div><div class="mt p2m"><em></em></div></div></div></div>' +
+      '<div class="tm">60</div><div class="side r"><div class="n p2n"></div><div class="hp"><s class="p2s"></s><em class="p2h"></em></div><div class="mt p2m"><em></em></div><div class="tg"><span class="tgn"></span><div class="h2"><em class="p3h"></em></div></div></div></div></div>' +
       '<div class="ann"></div><div class="cmb"></div>' +
       '<div class="keys">A/D move · W jump · S crouch · U/I punch · J/K kick · L block · H throw · O special (fwd+O slam, air O crush, down+O overdrive)</div>' +
       '<div class="pad"></div>';
@@ -95,7 +96,7 @@
     var $ = function (q) { return root.querySelector(q); };
     var narrEl = $('.narr'), narrP = $('.narr p'), dlg = $('.dlg'), dlgName = $('.dlg .nm'), dlgText = $('.dlg .tx'), dlgCh = $('.dlg .ch'), dlgNx = $('.dlg .nx'), skipEl = $('.skip');
     var annEl = $('.ann'), cmbEl = $('.cmb'), tmEl = $('.dh .tm'), stEl = $('.dh .st');
-    var hud = { p1h: $('.p1h'), p1s: $('.p1s'), p2h: $('.p2h'), p2s: $('.p2s'), p1m: $('.p1m'), p2m: $('.p2m'), p2n: $('.p2n') };
+    var hud = { tg: $('.tg'), tgn: $('.tgn'), p3h: $('.p3h'), p1h: $('.p1h'), p1s: $('.p1s'), p2h: $('.p2h'), p2s: $('.p2s'), p1m: $('.p1m'), p2m: $('.p2m'), p2n: $('.p2n') };
     if (touch) document.body.classList.add('gm4-touch');
 
     // ============================================================ frame loop while a scene or fight is running
@@ -119,6 +120,8 @@
       if (id === 'kailee') return G.kailee;
       if (id === 'brianna' || id === 'payton') return allyActor(id);
       if (id === 'cinder' || id === 'slick' || id === 'falcon' || id === 'enemy') return opp || null;
+      if (id === 'twist') return S.sisA || opp || null;
+      if (id === 'tangle') return S.sisB || opp || null;
       return null;     // radio / narration
     }
     var hidden = [];
@@ -426,6 +429,27 @@
           lance: { name: 'SKY LANCE', pose: 'lance', w: 'lanceW', st: 0.22, act: 0.12, rec: 0.38, dmg: 11, reach: 2.7, lvl: 'mid', hs: 0.5, bs: 0.25, push: 1.6, lunge: 4 },
           gust: { name: 'WING GUST', pose: 'blast', w: 'blastW', st: 0.26, act: 0.08, rec: 0.36, proj: { speed: 8, dmg: 7, r: 0.6, color: 0xfff2c0, ring: 1, shove: 3 }, sfx: function () { PA.whiff(); PA.tone('sine', 300, 900, 0.4, 0.2); } }
         }
+      },
+      // THE TWISTED SISTERS — twins, tag team. TWIST (pink) rushes you down, TANGLE (molten orange) keeps you out.
+      twist: {
+        id: 'twist', name: 'TWIST', full: 'THE TWISTED SISTERS', hp: 95, walk: 2.8, dmgMul: 1.0, block: 0.34, aggro: 0.62, react: 0.26, color: 0xff1fcf, finisher: 'TWISTED END', boss: 1, tag: 1, noEnrage: 1,
+        sp: {
+          tackle: { name: 'CORKSCREW', pose: 'hk', w: 'sweepW', st: 0.18, act: 0.42, rec: 0.36, dmg: 4, reach: 1.2, lvl: 'mid', hs: 0.35, bs: 0.2, push: 0.5, multi: 3, kd: 1, lunge: 7, spin: 1, sfx: function () { PA.whiff(); PA.tone('sine', 700, 200, 0.4, 0.2); } },
+          lance: { name: 'HAIR LASH', pose: 'lance', w: 'lanceW', st: 0.2, act: 0.1, rec: 0.34, dmg: 9, reach: 2.4, lvl: 'mid', hs: 0.45, bs: 0.22, push: 1.4, lunge: 3 },
+          clinch: { name: 'SISTER’S EMBRACE', pose: 'grab', w: 'heave', st: 0.24, act: 0.08, rec: 0.5, dmg: 14, reach: 1.2, lvl: 'grab', grab: 1, cmd: 1 },
+          assist: { name: 'PINK RAZOR', proj: { speed: 10, dmg: 6, r: 0.4, color: 0xff1fcf, ring: 1 } },
+          tagin: { name: 'TWISTED TAG', pose: 'crush', w: 'jump', st: 0.3, act: 1.4, rec: 0.3, dmg: 10, reach: 1.2, lvl: 'over', hs: 0.5, bs: 0.25, push: 1.4, kd: 1, skyDive: 1, air: 1 }
+        }
+      },
+      tangle: {
+        id: 'tangle', name: 'TANGLE', full: 'THE TWISTED SISTERS', hp: 95, walk: 2.3, dmgMul: 1.08, block: 0.3, aggro: 0.55, react: 0.3, color: 0xff7a1f, finisher: 'TWISTED END', boss: 1, tag: 1, noEnrage: 1,
+        sp: {
+          cannon: { name: 'SLAG SPIT', pose: 'cannon', w: 'crossW', st: 0.28, act: 0.08, rec: 0.4, proj: { speed: 8, dmg: 9, r: 0.45, color: 0xff7a1f }, sfx: function () { PA.tone('sawtooth', 140, 60, 0.45, 0.3); } },
+          inferno: { name: 'MOLTEN SLIDE', pose: 'sweep', w: 'sweepW', st: 0.18, act: 0.42, rec: 0.4, dmg: 9, reach: 1.1, lvl: 'low', hs: 0.5, bs: 0.25, push: 1.2, kd: 1, lunge: 9, fire: 1, crouch: 1 },
+          clinch: { name: 'SISTER’S EMBRACE', pose: 'grab', w: 'heave', st: 0.24, act: 0.08, rec: 0.5, dmg: 14, reach: 1.2, lvl: 'grab', grab: 1, cmd: 1 },
+          assist: { name: 'SLAG SHOT', proj: { speed: 8.5, dmg: 7, r: 0.42, color: 0xff7a1f } },
+          tagin: { name: 'TWISTED TAG', pose: 'crush', w: 'jump', st: 0.3, act: 1.4, rec: 0.3, dmg: 10, reach: 1.2, lvl: 'over', hs: 0.5, bs: 0.25, push: 1.4, kd: 1, skyDive: 1, air: 1 }
+        }
       }
     };
 
@@ -525,7 +549,7 @@
     function doAction(f, inp) {      // shared by player and AI
       var o = f === D.p ? D.o : D.p, grounded = f.y <= 0.001;
       f.blocking = false;
-      if (['atk', 'hit', 'bstun', 'rec', 'air', 'kd', 'getup', 'grab', 'grabbed', 'daze', 'ko', 'win', 'fin'].indexOf(f.state) >= 0 || (f.state === 'dash' && f.t < 0.15)) {
+      if (['atk', 'hit', 'bstun', 'rec', 'air', 'kd', 'getup', 'grab', 'grabbed', 'daze', 'ko', 'win', 'fin', 'tagin', 'tagout', 'bench'].indexOf(f.state) >= 0 || (f.state === 'dash' && f.t < 0.15)) {
         // cancels: a normal that connected (hit or block) can chain into another normal or a special
         if (f.state === 'atk' && f.mv && f.mvHit && f.t > f.mv.st && f.t < f.mv.st + f.mv.act + f.mv.rec * 0.5 && !f.mv.air) {
           var nk = pickNormal(f, inp, true);
@@ -666,6 +690,10 @@
     function checkKO(a, b) {
       if (b.hp > 0) return;
       b.hp = 0;
+      if (b === D.o && D.o2 && D.o2.hp > 0 && !D.finish && !D.swap) {
+        b.dead = true; knockdown(b, a.dir, 5); D.swap = { t: 0 };
+        announce('SISTER DOWN!', D.o2.prof.name + ' SNAPS', 1.6); snd(function () { PA.scream(); }); return;
+      }
       if (b === D.o && !D.finish) { D.finish = { t: 0 }; setState(b, 'daze'); b.vx = 0; b.vy = 0; b.y = 0; D.p.mv = null; setState(D.p, 'idle');
         announce(D.prof.boss ? 'FINISH HER!' : 'FINISH HIM!', 'SPECIAL UP CLOSE — DEAD AIR', 3.6); snd(function () { PA.tone('square', 90, 60, 0.8, 0.3); }); D.timeScale = 0.6; return; }
       if (b === D.p) { D.result = 'lose'; b.dead = true; knockdown(b, a.dir, 4); D.over = true; D.endT = 0; }
@@ -713,6 +741,10 @@
       else if (f.state === 'dash') { f.vx *= 0.88; if (f.t > 0.3) setState(f, 'idle'); }
       else if (f.state === 'kd') { if (grounded && f.t > 0.25) { f.vx *= 0.8; if (f.t > 1.0 && !f.dead) { setState(f, 'getup'); f.inv = 0.5; try { f.actor.anim.once('Knockdown_Recover', 0.55); } catch (e) {} } } }
       else if (f.state === 'getup') { if (f.t > 0.55) setState(f, 'idle'); }
+      else if (f.state === 'tagin') {
+        f.inv = 0.3; f.vx = 0; var tk = clamp(f.t / 0.45, 0, 1); f.x = lerp(f.tagFrom, f.tagTo, tk); f.zb = 1.8 * (1 - tk);
+        if (tk >= 1) { f.zb = 0; setState(f, 'idle'); f.dir = D.p.x > f.x ? 1 : -1; if (f.prof.sp.tagin) startMove(f, f.prof.sp.tagin, 'tagin'); }
+      }
       else if (f.state === 'air') { if (grounded && f.t > 0.1) knockdown(f, -f.dir, 1); }
       else if (f.state === 'grab') {
         if (f.t > 0.12 && D.grabTech > 0 && o.isP) { D.grabTech -= dt; if (D.pInp && D.pInp.thr) { techBreak(f, o); } }
@@ -730,7 +762,7 @@
         f.x += f.vx * dt;
         if (grounded && f.state === 'idle' && f.oil <= 0) f.vx = 0;
       }
-      f.x = clamp(f.x, -D.half, D.half);
+      if (f.state !== 'tagin') f.x = clamp(f.x, -D.half, D.half);
       f.oil = Math.max(0, f.oil - dt); f.burn = Math.max(0, f.burn - dt);
     }
     function separate() {
@@ -837,6 +869,8 @@
       if (s === 'grabbed') return POSE.hit;
       if (s === 'daze' || s === 'fin') return POSE.daze;
       if (s === 'win') return POSE.win;
+      if (s === 'bench' || s === 'tagout') return f.assistT && D && D.clock < (f.assistPoseT || 0) ? POSE.cannon : POSE.guard;
+      if (s === 'tagin') return POSE.jump;
       if (s === 'dash') return mix(POSE.guard, POSE.slam, 0.4);
       return POSE.guard;
     }
@@ -846,14 +880,15 @@
     var _wp = new V3();
     function render(f, dt) {
       var a = f.actor, cm = a.cm;
-      worldOf(f, _wp);
+      worldOf(f, _wp); if (f.zb) _wp.addScaledVector(D.N, -f.zb);
       a.pos.set(_wp.x, 0, _wp.z); a.y = f.y;
       var head = Math.atan2(D.A.x, D.A.z) + (f.dir > 0 ? 0 : Math.PI);
+      if (f.state === 'atk' && f.mv && f.mv.spin && f.t > f.mv.st && f.t < f.mv.st + f.mv.act) head += (f.t - f.mv.st) / f.mv.act * Math.PI * 4;
       a.heading = head; cm.root.rotation.y = head;
       cm.root.position.set(_wp.x, f.y, _wp.z);
       // lying down
       var lie = 0;
-      if (f.state === 'kd' || f.state === 'ko') lie = clamp((f.t - 0.05) / 0.25, 0, 1) * (f.y < 0.3 ? 1 : 0.6);
+      if (f.state === 'kd' || f.state === 'ko' || (f.dead && f === (D && D.o2))) lie = f.state === 'kd' || f.state === 'ko' ? clamp((f.t - 0.05) / 0.25, 0, 1) * (f.y < 0.3 ? 1 : 0.6) : 1;
       else if (f.state === 'getup') lie = 1 - clamp(f.t / 0.5, 0, 1);
       else if (f.state === 'air') lie = 0.45;
       cm.pivot.rotation.x = -1.45 * lie; cm.pivot.position.y = 0.15 * lie;
@@ -884,6 +919,11 @@
       hud.p1m.querySelector('em').style.width = p.meter + '%'; hud.p2m.querySelector('em').style.width = o.meter + '%';
       hud.p1m.classList.toggle('full', p.meter >= 100); hud.p2m.classList.toggle('full', o.meter >= 100);
       tmEl.textContent = Math.max(0, Math.ceil(D.timer));
+      if (D.o2) {
+        hud.tg.classList.add('on'); hud.tg.classList.toggle('out', D.o2.hp <= 0);
+        hud.tgn.textContent = D.o2.prof.name + (D.o2.state === 'bench' && D.o2.hp > 0 ? ' · APRON' : ''); hud.tgn.style.color = '#' + D.o2.prof.color.toString(16).padStart(6, '0');
+        hud.p3h.style.width = (clamp(D.o2.hp / D.o2.maxHp, 0, 1) * 100) + '%';
+      } else hud.tg.classList.remove('on');
       if (D.spBtn) D.spBtn.classList.toggle('full', p.meter >= 100);
     }
     function duelCam(dt) {
@@ -900,12 +940,12 @@
       if (!D) return;
       var dt = rawDt * (D.timeScale || 1);
       D.clock += dt;
-      if (D.intro > 0) { D.intro -= rawDt; render(D.p, dt); render(D.o, dt); duelCam(dt); camTick(rawDt); updHud(); return; }
-      if (D.hitstop > 0) { D.hitstop -= rawDt; render(D.p, 0); render(D.o, 0); camTick(rawDt); return; }
+      if (D.intro > 0) { D.intro -= rawDt; render(D.p, dt); render(D.o, dt); if (D.o2) render(D.o2, dt); duelCam(dt); camTick(rawDt); updHud(); return; }
+      if (D.hitstop > 0) { D.hitstop -= rawDt; render(D.p, 0); render(D.o, 0); if (D.o2) render(D.o2, 0); camTick(rawDt); return; }
       var p = D.p, o = D.o;
       if (!D.over && !D.finish) {
         D.timer -= dt;
-        if (D.timer <= 0) { D.timer = 0; if (p.hp / p.maxHp >= o.hp / o.maxHp) { o.hp = 0; o.dead = true; D.result = 'win'; D.over = true; D.endT = 0; knockdown(o, p.dir, 3); announce('TIME', 'VIXEN WINS', 2); } else { D.result = 'lose'; p.dead = true; D.over = true; D.endT = 0; knockdown(p, o.dir, 3); announce('TIME', '', 2); } }
+        if (D.timer <= 0) { D.timer = 0; var oT = D.o2 ? (o.hp + D.o2.hp) / (o.maxHp + D.o2.maxHp) : o.hp / o.maxHp; if (p.hp / p.maxHp >= oT) { o.hp = 0; o.dead = true; D.result = 'win'; D.over = true; D.endT = 0; knockdown(o, p.dir, 3); announce('TIME', 'VIXEN WINS', 2); } else { D.result = 'lose'; p.dead = true; D.over = true; D.endT = 0; knockdown(p, o.dir, 3); announce('TIME', '', 2); } }
       }
       var pin = readInput(p); D.pInp = pin;
       if (!D.over) {
@@ -918,13 +958,16 @@
         } else {
           doAction(p, pin);
           var ain = aiStep(o, dt); doAction(o, ain); aiChain(o);
+          if (D.o2) tagTick(dt);
         }
       }
+      o = D.o;      // a tag can swap who's in the ring
       stepFighter(p, dt); if (!D.fin) stepFighter(o, dt);
+      if (D.o2) benchStep(D.o2, dt);
       separate(); stepProjectiles(dt);
-      if (!D.enraged && D.prof.boss && o.hp / o.maxHp < 0.4 && o.hp > 0) { D.enraged = true; announce('', 'FALCON TAKES TO THE SKY', 1.6); snd(function () { PA.scream(); }); }
+      if (!D.enraged && D.prof.boss && !D.prof.noEnrage && o.hp / o.maxHp < 0.4 && o.hp > 0) { D.enraged = true; announce('', 'FALCON TAKES TO THE SKY', 1.6); snd(function () { PA.scream(); }); }
       if (D.fin) D.fin(rawDt);
-      render(p, dt); render(o, dt);
+      render(p, dt); render(o, dt); if (D.o2) render(D.o2, dt);
       duelCam(dt); camTick(rawDt); updHud();
       if (D.over) {
         D.endT += rawDt;
@@ -932,6 +975,38 @@
         if (D.endT > (D.result === 'lose' ? 3.4 : 2.4) && !D.resolved) { D.resolved = 1; D.done(D.result); }
       }
     }
+    // ------------------------------------------------ tag team: one sister in the ring, one on the apron
+    function doTag(forced) {
+      var out = D.o, inn = D.o2;
+      if (!forced) { setState(out, 'tagout'); out.tagFrom = out.x; out.mv = null; out.vx = 0; out.vy = 0; out.y = 0; out.regenCap = Math.min(out.maxHp, out.hp + out.maxHp * 0.18); out.assistT = D.clock + 5; }
+      else { out.zb = out.zb || 0; }
+      setState(inn, 'tagin'); inn.tagFrom = D.benchX; inn.tagTo = clamp(D.p.x + (D.benchX > D.p.x ? 2.4 : -2.4), -D.half + 0.6, D.half - 0.6); inn.vx = 0; inn.vy = 0; inn.y = 0; inn.mv = null;
+      D.o = inn; D.o2 = out; D.prof = inn.prof;
+      hud.p2n.textContent = inn.prof.name; hud.p2n.style.color = '#' + inn.prof.color.toString(16).padStart(6, '0');
+      announce(forced ? 'NO MERCY!' : 'TAG!', inn.prof.name + ' IN', 0.9); snd(function () { PA.clang(); PA.hop(); });
+      D.tagCd = D.clock + 7; D.nextTag = D.clock + 15 + Math.random() * 8;
+    }
+    function tagTick(dt) {
+      var o = D.o, o2 = D.o2, p = D.p;
+      if (D.swap) { D.swap.t += dt; if (D.swap.t > 1.1) { D.swap = null; D.enraged = true; o.zb = 0; doTag(true); } return; }
+      if (o2.state === 'bench' && o2.hp > 0 && !D.finish && canAct(o) && o.y <= 0.001 && D.clock > (D.tagCd || 0) && Math.abs(p.x - o.x) > 1.3 &&
+        ((o.hp / o.maxHp < 0.42 && o2.hp > o.hp + 10) || D.clock > (D.nextTag || 0))) doTag(false);
+    }
+    function benchStep(f, dt) {
+      f.t += dt; f.inv = 1; f.vx = 0;
+      if (f.dead) { setState(f, 'ko'); f.t = 1; f.zb = Math.min(1.6, (f.zb || 0) + dt * 0.8); f.y = 0; return; }
+      f.dir = D.p.x > f.x ? 1 : -1;
+      if (f.state === 'tagout') { var k = clamp(f.t / 0.5, 0, 1); f.x = lerp(f.tagFrom, D.benchX, k); f.zb = 1.8 * k; f.y = 0; if (k >= 1) setState(f, 'bench'); return; }
+      if (f.state !== 'bench') return;
+      if (f.hp > 0 && f.hp < (f.regenCap || 0)) f.hp = Math.min(f.regenCap, f.hp + 2.2 * dt);       // she catches her breath on the apron
+      var as = f.prof.sp.assist;
+      if (as && f.hp > 0 && !D.finish && !D.over && D.clock > (f.assistT || 0) && p0(D.p)) {
+        f.assistT = D.clock + 8 + Math.random() * 4; f.assistPoseT = D.clock + 0.9;
+        hitFlash(f, f.prof.color, 0.35); announceMove(f, 'SISTER ASSIST · ' + as.name);
+        setTimeout(function () { if (D && !D.over && D.o2 === f && f.state === 'bench') { var x0 = f.x; f.x = clamp(f.x, -D.half, D.half); fireProj(f, as.proj); f.x = x0; } }, 380);
+      }
+    }
+    function p0(p) { return p.state !== 'kd' && p.state !== 'grabbed' && !p.dead; }
     function startFinisher() {
       var p = D.p, o = D.o, t = 0, phase = 0;
       D.fin = function (dt) {
@@ -950,12 +1025,12 @@
     function enemyFinisher() {
       var o = D.o, p = D.p, name = D.prof.finisher || 'FINISHED';
       announce(name, D.prof.name + ' WINS', 2.6);
-      setState(o, 'atk'); o.mv = { pose: D.prof.id === 'falcon' ? 'lance' : 'cannon', w: 'heave', st: 0.5, act: 1.2, rec: 0.4, noHit: 1 };
+      setState(o, 'atk'); o.mv = { pose: D.prof.id === 'falcon' || D.prof.id === 'twist' ? 'lance' : 'cannon', w: 'heave', st: 0.5, act: 1.2, rec: 0.4, noHit: 1 };
       setTimeout(function () {
         if (!D) return;
         worldOf(p, _w2); _w2.y = 0.6;
         spark(_w2, D.prof.color, 50, 9); try { G.trans.ring(_w2, D.prof.color, 0.4, 5, 0.6); G.trans.flash(_w2, D.prof.color, 0.4, 2.6, 0.3); } catch (e) {}
-        if (D.prof.id === 'cinder' || D.prof.id === 'slick') addFloor('fire', p.x - 1.5, p.x + 1.5);
+        if (D.prof.id === 'cinder' || D.prof.id === 'slick' || D.prof.id === 'tangle') addFloor('fire', p.x - 1.5, p.x + 1.5);
         shake(0.6, 0.4); snd(function () { PA.impact(); PA.tone('sawtooth', 160, 40, 0.8, 0.35); });
       }, 650);
     }
@@ -963,7 +1038,7 @@
     function flashWhite(s) { whiteEl.style.transition = 'none'; whiteEl.style.opacity = '0.92'; requestAnimationFrame(function () { whiteEl.style.transition = 'opacity ' + (s * 4) + 's'; whiteEl.style.opacity = '0'; }); }
 
     // start a fight with an arena actor; resolves 'win' or 'lose'
-    function duel(oppActor, prof) {
+    function duel(oppActor, prof, partner) {
       return new Promise(function (resolve) {
         // fight line: along the dock lane, centred near Vixen, camera toward the open middle
         var C0 = new V3(clamp(V.pos.x, -4, 4), 0, V.pos.z + 1.4);
@@ -974,22 +1049,28 @@
         };
         D.hs = Math.max(1, (oppActor.cm.height || 1.8) / 1.9);
         var st = innerHeight > innerWidth ? 1.5 : 2.2; D.p.x = -st; D.o.x = st; D.p.dir = 1; D.o.dir = -1;
+        if (partner) {           // tag team: the partner waits on the apron behind her sister's corner
+          D.o2 = makeFighter(partner.actor, false, partner.prof); D.benchX = D.half + 0.9;
+          D.o2.x = D.benchX; D.o2.zb = 1.8; D.o2.dir = -1; setState(D.o2, 'bench'); D.o2.assistT = 6; D.o2.regenCap = 0;
+          D.timer = 99; D.nextTag = 13 + Math.random() * 5; D.tagCd = 6;
+        }
         if (S.stance === 'mother') D.p.meter = 50;
         stEl.textContent = S.stance ? TAG[S.stance][0] + ' · ' + (S.stance === 'cold' ? 'TAKE LESS DAMAGE' : S.stance === 'fury' ? 'HIT HARDER' : 'METER HALF FULL') : '';
         stEl.style.color = S.stance ? TAG[S.stance][1] : '#fff';
         hud.p2n.textContent = prof.name; hud.p2n.style.color = '#' + prof.color.toString(16).padStart(6, '0');
         $('.p1n').style.color = COL.vixen;
-        [V, oppActor].forEach(function (a) { resetVisual(a); a.cm.root.visible = true; a.vel.set(0, 0, 0); a.gm4rig = null; });
-        isolate([V, oppActor]); hideDecor([oppActor]);
+        var fighters = partner ? [V, oppActor, partner.actor] : [V, oppActor];
+        fighters.forEach(function (a) { resetVisual(a); a.cm.root.visible = true; a.vel.set(0, 0, 0); a.gm4rig = null; });
+        isolate(fighters); hideDecor(fighters.slice(1));
         document.body.classList.remove('gm4-story'); document.body.classList.add('gm4-duel'); keyOn(true);
         G.setState('gm4_duel');
         buildPad(); padState = {}; padHit = {};
-        announce('VIXEN <span style="color:#ff1fcf">vs</span> ' + prof.name, prof.full, 1.7);
+        announce('VIXEN <span style="color:#ff1fcf">vs</span> ' + (partner ? prof.name + ' & ' + partner.prof.name : prof.name), prof.full + (partner ? ' · TAG TEAM' : ''), 1.7);
         setTimeout(function () { if (D) { announce('FIGHT!', '', 0.8); snd(function () { PA.waveStart(); }); } }, 1750);
-        render(D.p, 0); render(D.o, 0); duelCam(0); camSnap();
+        render(D.p, 0); render(D.o, 0); if (D.o2) render(D.o2, 0); duelCam(0); camSnap();
         D.done = function (res) {
           D.projs.forEach(function (q) { scene.remove(q.mesh); }); D.floors.forEach(function (z) { scene.remove(z.mesh); });
-          document.body.classList.remove('gm4-duel'); annEl.classList.remove('on'); cmbEl.classList.remove('on'); setFlash(D.p, 0); setFlash(D.o, 0);
+          document.body.classList.remove('gm4-duel'); annEl.classList.remove('on'); cmbEl.classList.remove('on'); setFlash(D.p, 0); setFlash(D.o, 0); if (D.o2) setFlash(D.o2, 0); hud.tg.classList.remove('on');
           var r = res; D = null; resolve(r);
         };
         runLoop('duel', duelFrame);
@@ -997,7 +1078,7 @@
     }
 
     // ============================================================ the story
-    var CAST = { vixen: 'VIXEN', kailee: 'KAILEE', brianna: 'BRIANNA', payton: 'PAYTON', cinder: 'CINDER', slick: 'SLICK', falcon: 'FALCON', lillie: 'LILLIE', kamyrn: 'KAMYRN' };
+    var CAST = { vixen: 'VIXEN', kailee: 'KAILEE', brianna: 'BRIANNA', payton: 'PAYTON', cinder: 'CINDER', slick: 'SLICK', falcon: 'FALCON', twist: 'TWIST', tangle: 'TANGLE', lillie: 'LILLIE', kamyrn: 'KAMYRN' };
     function L(id, text, o) { var r = { speakerId: id, speakerName: CAST[id] || id.toUpperCase(), text: text, emotion: (o && o.emotion) || 'tactical' }; if (o) Object.keys(o).forEach(function (k) { r[k] = o[k]; }); return r; }
     var SCRIPT = {
       intro: [
@@ -1064,25 +1145,46 @@
           L('kamyrn', 'Hyperdrive gate’s open. The Pink Vipers run that deck — and they work for Thorn.', { radio: 1 }),
           L('vixen', 'Then the Vipers are next. Generation Mayhem — roll out.', { keep: 1 })
         ]
+      },
+      // LEVEL 3 · THE FOUNDRY — placeholder dialogue (Misty: rewrite freely)
+      sisters: {
+        pre: [
+          L('twist', 'Look, Tangle. The retired queen skated all the way down to the furnace.'),
+          L('tangle', 'Cinder’s dolls couldn’t stop her. Cute. We’re not dolls.'),
+          L('payton', 'Mama, that’s the Twisted Sisters. They tag in and out — you never fight a fresh one twice.', { emotion: 'scared' }),
+          { choice: [
+            { stance: 'cold', text: 'Two of you. Should’ve brought more.', reply: [L('tangle', 'Ooh. She’s funny, Twist.')] },
+            { stance: 'fury', text: 'You want my girls? You go through me. Both of you.', reply: [L('twist', 'That’s the idea, Mama.')] },
+            { stance: 'mother', text: 'Girls, stay back. Whatever happens, you look after each other.', reply: [L('twist', 'Sisters looking out for sisters. We do that too.')] }
+          ] },
+          L('tangle', 'Tag in, tag out, Vixen. We never get tired. You will.')
+        ],
+        post: [
+          L('twist', 'Tangle… get up…', { wide: 1 }),
+          L('tangle', 'Can’t… she hits like a mother…', { wide: 1 }),
+          L('kailee', 'The furnace is going dark, Mama. Whatever they were forging down here — it’s done.', { emotion: 'hyped' }),
+          L('vixen', 'Nobody chains my family. Not in blood, not in fire.', { keep: 1 })
+        ]
       }
     };
 
-    function cast(opp) {
+    function cast(opp, extra) {
       var list = [V, G.kailee].concat((G.allies || []).map(function (a) { return a.a; }));
       if (opp) list.push(opp);
+      (extra || []).forEach(function (a) { list.push(a); });
       return list.filter(Boolean);
     }
-    function stageScene(opp) {            // everyone faces the right way for the conversation
-      var c = cast(opp);
+    function stageScene(opp, extra) {            // everyone faces the right way for the conversation
+      var c = cast(opp, extra);
       if (opp) {
-        faceTo(V, opp); faceTo(opp, V);
+        faceTo(V, opp); faceTo(opp, V); (extra || []).forEach(function (a) { faceTo(a, V); });
         [G.kailee].concat((G.allies || []).map(function (a) { return a.a; })).forEach(function (a) { if (a) faceTo(a, opp); });
       } else {
         V.heading = 0; V.cm.root.rotation.y = 0;
         [G.kailee].concat((G.allies || []).map(function (a) { return a.a; })).forEach(function (a) { if (a) faceTo(a, V); });
       }
       c.forEach(function (a) { resetVisual(a); a.cm.root.position.set(a.pos.x, a.y || 0, a.pos.z); });
-      isolate(c); hideDecor(opp ? [opp] : []);
+      isolate(c); hideDecor(opp ? [opp].concat(extra || []) : []);
       camPosT.copy(cam.position); camLookT.copy(V.pos).setY(1.2); camSnap();
     }
     function backToArena() {
@@ -1126,6 +1228,28 @@
         backToArena(); G.lose();
       }
       S.busy = false;
+    }
+    // LEVEL 3: the Twisted Sisters — tag-team 1-on-1 in the Foundry. Resolves 'win' or 'lose'.
+    async function runSisters(a, b) {
+      S.busy = true; S.stance = null; S.sisA = a; S.sisB = b;
+      [a, b].forEach(function (e) { e.vel.set(0, 0, 0); e.state = 'idle'; e.y = 0; });
+      var fx = clamp(V.pos.x, -4, 4);
+      a.pos.set(fx - 1.25, 0, V.pos.z + 4.4); b.pos.set(fx + 1.45, 0, V.pos.z + 5.4); V.pos.x = fx;
+      stageScene(a, [b]); storyMode(true, cast(a, [b]));
+      await playScene(SCRIPT.sisters.pre, a);
+      if (!S.stance) S.stance = 'cold';
+      var res = await duel(a, PROFILES.twist, { actor: b, prof: PROFILES.tangle });
+      if (res === 'win') {
+        stageScene(a, [b]); [a, b].forEach(function (e) { e.cm.pivot.rotation.x = -1.45; e.cm.pivot.position.y = 0.15; });
+        storyMode(true, cast(null, [a, b]));
+        await playScene(SCRIPT.sisters.post, a);
+        S.done.sisters = true;
+        burnContract('sisters');
+        backToArena();
+        [a, b].forEach(function (e) { try { G.killEnemy(e, 'vixen'); } catch (er) { e.hp = 0; } });
+      } else backToArena();
+      S.busy = false; S.sisA = S.sisB = null;
+      return res;
     }
     function burnContract(id) {
       worldOf2(V.pos, _w1); _w1.y = 1.4;
@@ -1183,10 +1307,18 @@
       cd06: { url: 'story/models/cinderdoll_06.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a }, cd04: { url: 'story/models/cinderdoll_04.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
       cd03: { url: 'story/models/cinderdoll_03.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a }, cd02: { url: 'story/models/cinderdoll_02.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
       cd01: { url: 'story/models/cinderdoll_01.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
-      titan: { url: 'story/models/titan_crimson_viper.glb?v=1216d', height: 3.0, brute: 1, glow: 0xff2a6a }
+      titan: { url: 'story/models/titan_crimson_viper.glb?v=1216d', height: 3.0, brute: 1, glow: 0xff2a6a },
+      twist: { url: 'story/models/twisted_sister.glb?v=1216e', height: 1.85, skate: 1, glow: 0xff1fcf },
+      tangle: { src: 'twist', map: 'story/models/twisted_sister_b.webp?v=1216e', height: 1.85, skate: 1, glow: 0xff7a1f }
     };
     function loadModel(key) {
       var M = MODELS[key]; if (M.p) return M.p;
+      if (M.src) {            // same body, its own texture
+        M.p = Promise.all([loadModel(M.src), new Promise(function (res) {
+          new X.TexLoader().load(M.map, function (t) { t.flipY = false; t.colorSpace = 'srgb'; M.tex = t; res(t); }, undefined, function () { res(null); });
+        })]).then(function (r) { M.scene = r[0]; return r[0]; });
+        return M.p;
+      }
       M.p = new Promise(function (res) {
         var ld = new X.GLTF(); if (window.MeshoptDecoder) ld.setMeshoptDecoder(window.MeshoptDecoder);
         ld.load(M.url, function (g) { M.scene = g.scene; res(g.scene); }, undefined, function (e) { console.warn('[gm-story] model failed', key, e); res(null); });
@@ -1211,6 +1343,7 @@
       if (!M.scene) { loadModel(key); return false; }
       if (actor.gm4model) return true;
       var m = cloneSkinned(M.scene), lo = 1e9, hi = -1e9;
+      if (M.tex) m.traverse(function (o) { if (o.isMesh && o.material && o.material.map) { var t0 = o.material.map; M.tex.wrapS = t0.wrapS; M.tex.wrapT = t0.wrapT; M.tex.channel = t0.channel; o.material.map = M.tex; o.material.needsUpdate = true; } });
       m.updateMatrixWorld(true);
       m.traverse(function (o) { if (o.isMesh) { o.geometry.computeBoundingBox(); var b = o.geometry.boundingBox; lo = Math.min(lo, b.min.y); hi = Math.max(hi, b.max.y); } });
       var sc = M.height / Math.max(0.1, hi - lo); m.scale.setScalar(sc); m.position.y = -lo * sc;
@@ -1292,6 +1425,8 @@
     window.__gm4 = {
       S: S, SCRIPT: SCRIPT, PROFILES: PROFILES,
       load: function (k) { return MODELS[k] ? loadModel(k) : Promise.resolve(null); }, dress: function (a, k) { return dress(a, k); }, MODELS: MODELS,
+      sisters: function (a, b) { return runSisters(a, b); }, CD_KEYS: CD_KEYS, busy: function () { return !!S.busy; },
+      tag: function () { if (D && D.o2) doTag(false); },
       D: function () { return D; }, NORMALS: NORMALS, POSE: POSE, VSP: VIXEN_SP, startMove: function (f, m, k) { return startMove(f, m, k); },
       intro: function () { runIntro(); },
       fight: function (id) {        // jump straight into a fight: spawns the holder next to Vixen
@@ -1301,7 +1436,7 @@
       },
       info: function () {
         if (!D) return { mode: S.mode, busy: S.busy, state: G.state, stance: S.stance, done: S.done };
-        return { mode: S.mode, t: +D.clock.toFixed(2), timer: Math.round(D.timer), p: { x: +D.p.x.toFixed(2), y: +D.p.y.toFixed(2), hp: Math.round(D.p.hp), st: D.p.state, m: Math.round(D.p.meter) }, o: { x: +D.o.x.toFixed(2), y: +D.o.y.toFixed(2), hp: Math.round(D.o.hp), st: D.o.state }, over: D.over, finish: !!D.finish, result: D.result, rig: [rigOf(D.p.actor).ok, rigOf(D.o.actor).ok] };
+        return { mode: S.mode, t: +D.clock.toFixed(2), timer: Math.round(D.timer), p: { x: +D.p.x.toFixed(2), y: +D.p.y.toFixed(2), hp: Math.round(D.p.hp), st: D.p.state, m: Math.round(D.p.meter) }, o: { x: +D.o.x.toFixed(2), y: +D.o.y.toFixed(2), hp: Math.round(D.o.hp), st: D.o.state }, over: D.over, finish: !!D.finish, result: D.result, rig: [rigOf(D.p.actor).ok, rigOf(D.o.actor).ok], who: D.prof.id, o2: D.o2 ? { id: D.o2.prof.id, hp: Math.round(D.o2.hp), st: D.o2.state, x: +D.o2.x.toFixed(2) } : null };
       },
       press: function (k) { padHit[k] = true; },
       hold: function (k, on) { padState[k] = !!on; },
