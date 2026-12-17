@@ -1,0 +1,26 @@
+import puppeteer from 'puppeteer-core';
+const URL = process.argv[2] || 'http://127.0.0.1:4181/';
+const OUT = process.argv[3] || 'shots';
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new',
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1280, height: 720 });
+const errs = []; page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); }); page.on('pageerror', (e) => errs.push(e.message));
+await page.evaluateOnNewDocument(() => { window.__gmNoAutoQuality = true; window.__gmHold = true; });
+await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__gm && window.__gm.ready, { timeout: 120000 });
+await page.evaluate(() => document.getElementById('cold-open')?.click());
+await new Promise((r) => setTimeout(r, 500));
+await page.click('#btn-play');
+await page.waitForFunction(() => window.__gm.state === 'playing', { timeout: 60000 });
+await page.evaluate(() => { const g = window.__gm.game; window.__gm.sandbox(); g.p.invuln = 1e9; g.vixen.hp = 1e9; g.vixen.pos.set(0, 0, 10);
+  window.__K = (c, on) => { const k = g.input.keys; on ? k.add(c) : k.delete(c); }; });
+const K = (c, on) => page.evaluate((c, on) => window.__K(c, on), c, on);
+const sim = (n) => page.evaluate((n) => window.__gm.sim(n, 1 / 60), n);
+const shot = async (n) => { await new Promise((r) => setTimeout(r, 700)); await page.screenshot({ path: `${OUT}/${n}.png` }); };
+await K('KeyW', true); await sim(90); await shot('skate_cruise');
+await K('KeyC', true); await K('KeyA', true); await sim(14); await shot('skate_drift_building');
+await sim(14); await shot('skate_drift_charged');
+await K('KeyC', false); await K('KeyA', false); await sim(3); await shot('skate_whip');
+console.log(JSON.stringify(await page.evaluate(() => window.__gm.skate())), 'errors', errs.length, errs.slice(0, 3));
+await browser.close();
