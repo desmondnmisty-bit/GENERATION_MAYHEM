@@ -20,7 +20,8 @@
 (function () {
   'use strict';
   var BASE = 'levels/hyperdrive/';
-  var FILES = { world: 'hd_world.glb', slither: 'hd_slither.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', sky: 'hd_sky.jpg', data: 'level.json' };
+  var PORTAL_Z = 213.5;          // the portal stands against the Apex back wall
+  var FILES = { world: 'hd_world.glb', slither: 'hd_slither.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', portal: 'hd_portal.glb', sky: 'hd_sky.jpg', data: 'level.json' };
 
   function boot() {
     if (!(window.__gm && window.__gm.ready && window.__gmGame && window.__gmX && window.__gmGame.gm2)) { setTimeout(boot, 150); return; }
@@ -104,7 +105,7 @@
 
     // ---------------------------------------------------------------- loading
     function fetchBuf(name, onProgress) {
-      return fetch(BASE + FILES[name] + '?v=1214d').then(function (r) {
+      return fetch(BASE + FILES[name] + (name === 'portal' ? '?v=1216f' : '?v=1214d')).then(function (r) {
         if (!r.ok) throw new Error(FILES[name] + ' ' + r.status);
         var total = Number(r.headers.get('content-length')) || 0;
         if (!r.body || !total) return r.arrayBuffer().then(function (b) { onProgress(b.byteLength, b.byteLength); return b; });
@@ -144,7 +145,7 @@
       if (L.ready) return Promise.resolve();
       return prefetch().then(function (b) {
         L.data = JSON.parse(new TextDecoder().decode(b.data));
-        var jobs = ['world', 'slither', 'swarm', 'fang', 'cobra', 'hive'].map(function (n) { return parseGLB(b[n]).then(function (g) { L.models[n] = g.scene; }); });
+        var jobs = ['world', 'slither', 'swarm', 'fang', 'cobra', 'hive', 'portal'].map(function (n) { return parseGLB(b[n]).then(function (g) { L.models[n] = g.scene; }); });
         if (window.__gm4 && window.__gm4.load) jobs.push(window.__gm4.load('titan'));
         jobs.push(new Promise(function (res) {
           var img = new Image(); var url = URL.createObjectURL(new Blob([b.sky], { type: 'image/jpeg' }));
@@ -156,6 +157,16 @@
         // world: turned 180° so the lane runs north; no shadows cast by the deck (phones)
         var w = new X.Group(); w.name = 'gm3_hyperdrive_world'; w.rotation.y = Math.PI; w.userData.gmKeep = true;
         w.add(L.models.world);
+        // Misty's sci-fi portal at the back of the Apex: dark until Slither falls, then it's the way to The Foundry
+        if (L.models.portal) {
+          var pm = L.models.portal; pm.updateMatrixWorld(true);
+          var lo = 1e9, hi = -1e9; pm.traverse(function (o) { if (o.isMesh) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); hi = Math.max(hi, o.geometry.boundingBox.max.y); } });
+          var pg = new X.Group(), ps = 7.5 / Math.max(0.01, hi - lo); pm.scale.setScalar(ps); pm.position.y = -lo * ps; pg.add(pm);
+          pg.position.set(0, 0, -PORTAL_Z); w.add(pg);             // (the world group is turned 180°: local -z is world +z)
+          var core = new X.Mesh(new X.Sphere(1, 20, 14), new X.Basic({ color: 0xb050ff, transparent: true, opacity: 0, blending: 2, depthWrite: false, fog: false }));
+          core.scale.set(2.3, 2.6, 0.5); core.position.set(0, 3.6, -PORTAL_Z + 0.6); w.add(core);
+          L.portal = { group: pg, core: core };
+        }
         w.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } if (o.isLight) o.visible = false; });
         L.world = w;
         L.smashNodes = (L.data.smashables || []).map(function (s) { return s.gid != null ? L.models.world.getObjectByName('G' + s.gid) : null; });
@@ -212,7 +223,7 @@
 
     // ---------------------------------------------------------------- start / restart / leave Level 2
     function resetLevelState() {
-      L.spawned = {}; L.zoneIdx = 0; L.tricks = 0; L.chain = 0; L.smashes = 0; L.air = null; L.won = false; L.koT = 0;
+      L.spawned = {}; L.zoneIdx = 0; L.tricks = 0; L.chain = 0; L.smashes = 0; L.air = null; L.won = false; L.koT = 0; L.portalOpen = null; if (L.portal) L.portal.core.material.opacity = 0;
       L.mists.forEach(function (m) { scene.remove(m.mesh); }); L.mists = [];
       L.grenades.forEach(function (g) { scene.remove(g.mesh); scene.remove(g.ring); }); L.grenades = [];
       L.lasers.forEach(function (b) { b.visible = false; });
@@ -277,7 +288,8 @@
       if (bossName) bossName.textContent = oldBossName; tick.style.display = 'none'; moveLine.style.display = 'none'; winEl.classList.remove('on');
     }
 
-    L.leave = function () { backToDock(); };          // Level 3 (The Foundry) leaves Hyperdrive this way
+    L.leave = function () { backToDock(); };
+    L.openPortal = function () { openPortal(); };      // test hook          // Level 3 (The Foundry) leaves Hyperdrive this way
     var winH = document.querySelector('#screen-win h2'), winSub = document.querySelector('#screen-win .sub'), loseSub = document.querySelector('#screen-lose .sub');
     var oldText = [winH && winH.textContent, winSub && winSub.textContent, loseSub && loseSub.textContent];
     function setScreens(l2) {
@@ -617,7 +629,32 @@
         G.hud.boss.classList.add('hidden'); tick.style.display = 'none'; moveLine.style.display = 'none'; winEl.classList.remove('on');
         G.banner('KNOCKOUT!', 'THE FAMILY TAKES THE MATCH', 2.6);
         for (var i = 0; i < G.enemies.length; i++) { var o = G.enemies[i]; if (o !== e && o.state !== 'dead') G.hurt(o, 999, T2.set(0, 0, 1).clone(), 6, { source: 'vixen', stagger: 1 }); }
-        setTimeout(function () { if (L.level === 2 && G.state === 'playing') { L.won = true; G.win(); } }, 2600);
+        if (L.portal) setTimeout(function () { if (L.level === 2 && G.state === 'playing') openPortal(); }, 2400);
+        else setTimeout(function () { if (L.level === 2 && G.state === 'playing') { L.won = true; G.win(); } }, 2600);
+      }
+    }
+
+    // ---------------------------------------------------------------- the portal out (to Level 3 · The Foundry)
+    function openPortal() {
+      L.portalOpen = { t: 0, done: false };
+      G.banner('THE PORTAL’S OPEN', 'SKATE IN — THE FOUNDRY IS WAITING', 3.2);
+      G.setObjective('Skate into the portal at the back of the Apex.');
+      G.world.lightAnchors.push({ pos: new V3(0, 3.6, PORTAL_Z - 2), color: 0xa040ff, intensity: 34, dist: 24 });
+      snd(function () { PA.tone('sine', 80, 520, 1.6, 0.4); PA.waveStart(); });
+    }
+    function portalTick(dt) {
+      var P = L.portalOpen; if (!P || P.done) return;
+      P.t += dt;
+      var c = L.portal.core, k = Math.min(1, P.t / 1.2);
+      c.material.opacity = k * (0.55 + Math.sin(P.t * 6) * 0.12); c.rotation.z += dt * 1.5;
+      if (Math.random() < 0.6) G.particles.burst(T1.set((Math.random() - 0.5) * 4, 1 + Math.random() * 5, PORTAL_Z - 0.8), 2, new X.Color(0xc070ff), 2.5, 0.18, 0.7, 0, 1);
+      var inside = Math.abs(V.pos.x) < 3.4 && V.pos.z > PORTAL_Z - 3.2;
+      if (inside || P.t > 22) {
+        P.done = true;
+        G.trans.ring(T1.set(0, 0.2, PORTAL_Z - 1.5), new X.Color(0xc070ff), 0.8, 10, 0.8);
+        snd(function () { PA.tone('sine', 900, 60, 0.9, 0.45); });
+        G.banner('TO THE FOUNDRY', '', 1.2);
+        setTimeout(function () { if (L.level === 2 && G.state === 'playing') { L.won = true; G.win(); } }, 500);
       }
     }
 
@@ -770,6 +807,7 @@
       if (L.air) { L.air.t += dt; if (V.grounded && V.y <= 0.001 && L.air.t > 0.2) { trick('KICKER AIR', 250, 6, V.pos); L.air = null; } else if (L.air.t > 4) L.air = null; }
       if (L.introLineT > 0) { L.introLineT -= dt; }
       grenadesTick(dt);
+      portalTick(dt);
       if (L.slither && L.slither.gmS && L.slither.gmS.phase === 'last' && L.slither.gmS.window <= 0) openWindow(L.slither, 12);
       return O.update.call(this, A);
     };

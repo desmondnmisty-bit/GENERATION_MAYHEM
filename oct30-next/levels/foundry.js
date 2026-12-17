@@ -15,8 +15,8 @@
    Test hooks: window.__gm5.start() jumps straight to Level 3; __gm5.sisters() skips to the finale.   */
 (function () {
   'use strict';
-  var BASE = 'levels/foundry/', VER = '?v=1216e';
-  var FILES = { stacks: 'smokestacks.glb', trough: 'molten_trough.glb', mech: 'mech_torso.glb' };
+  var BASE = 'levels/foundry/', VER = '?v=1216f';
+  var FILES = { stacks: 'smokestacks.glb', trough: 'molten_trough.glb', mech: 'mech_torso.glb', catwalk: 'catwalk.glb' };
 
   function boot() {
     var G = window.__gmGame;
@@ -89,9 +89,11 @@
       var f = tot ? got / tot : 0; loadBar.style.width = Math.round(f * 100) + '%';
       loadSub.textContent = F.ready ? 'READY' : 'LOADING ' + Math.round(f * 100) + '%';
     }
+    var glbP = {};
     function loadGLB(name) {
+      if (glbP[name]) return glbP[name];
       progress[name] = [0, 1];
-      return new Promise(function (res, rej) {
+      return glbP[name] = new Promise(function (res, rej) {
         var ld = new X.GLTF(); if (window.MeshoptDecoder) ld.setMeshoptDecoder(window.MeshoptDecoder);
         ld.load(BASE + FILES[name] + VER, function (g) { progress[name] = [1, 1]; setProgress(); F.models[name] = g.scene; res(g.scene); },
           function (e) { if (e && e.total) { progress[name] = [e.loaded, e.total]; setProgress(); } }, rej);
@@ -211,12 +213,29 @@
         var s = fitTo(F.models.stacks.clone(true), 22 + (i % 2) * 3); s.position.set(p[0], 0, p[1]); s.rotation.y = i * 1.3; w.add(s);
       });
       F.stackTops = [[-18.5, 23.5, -5], [18.5, 26.5, -5], [-18.5, 23.5, 68], [18.5, 26.5, 68]];
+      // Misty's hanging catwalks: one over each lava channel, two along the walls (set dressing, high over the floor)
+      [[-4.5, 20, 0, 12, 4.2], [5, 40, 0, 12, 4.2], [-12.4, 30, Math.PI / 2, 14, 4.8], [12.4, 10, -Math.PI / 2, 14, 4.8]].forEach(function (c) {
+        var cw = fitTo(F.models.catwalk.clone(true), c[3] * 0.59); cw.position.set(c[0], c[4], c[1]); cw.rotation.y = c[2]; w.add(cw);
+        // bottom of the chains sits at y = c[4]; the deck is up top
+      });
       // the war mech, dormant behind the furnace wall (only his top half rises over it)
       mech = fitTo(F.models.mech, 14); mech.position.set(0, 2.6, 69.5); mech.rotation.y = Math.PI; w.add(mech);
       mech.traverse(function (o) { if (o.isMesh && o.material) { var m = o.material = o.material.clone(); if (m.emissive) { m.emissive.setHex(0x6a3a4a); m.emissiveMap = m.map; m.emissiveIntensity = 0.55; } } });   // reads against the smoke even far from the lights
       w.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } if (o.isLight) o.visible = false; });
       F.world = w;
     }
+
+    // ---------------------------------------------------------------- the same catwalks hang over the Dockyard (Level 1 only)
+    var DOCK_CW = [[-12.2, 28, Math.PI / 2, 14, 5.4], [3, 70, 0, 12, 6.2], [-12.2, 112, Math.PI / 2, 14, 5.4], [-2, 160, 0, 12, 6.2]];
+    var dockDress = null;
+    setTimeout(function () {
+      loadGLB('catwalk').then(function (m) {
+        var g = new X.Group(); g.name = 'gm5_dock_catwalks'; g.userData.gmKeep = true;
+        DOCK_CW.forEach(function (c) { var cw = fitTo(m.clone(true), c[3] * 0.59); cw.position.set(c[0], c[4], c[1]); cw.rotation.y = c[2]; g.add(cw); });
+        g.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+        g.visible = L2.level === 1; scene.add(g); dockDress = g;
+      }).catch(function (e) { console.warn('[gm-foundry] dock catwalks skipped', e); });
+    }, 3500);
 
     // ---------------------------------------------------------------- swap Dock <-> Foundry
     function enterWorld() {
@@ -478,6 +497,7 @@
       this.setT('enemy-count', F.stage === 'sisters' ? 'THE TWISTED SISTERS' : 'HOSTILES ' + n + (pourIn ? '  ·  ' + pourIn : ''));
     };
     G.update = function (A) {
+      if (dockDress) dockDress.visible = L2.level === 1 && !F.active;
       if (!F.active || this.state !== 'playing') return O.update.call(this, A);
       var dt = Math.min(A, 1 / 30);
       floorTick(dt);
