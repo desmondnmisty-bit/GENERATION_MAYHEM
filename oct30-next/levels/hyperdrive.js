@@ -21,7 +21,7 @@
   'use strict';
   var BASE = 'levels/hyperdrive/';
   var PORTAL_Z = 213.5;          // the portal stands against the Apex back wall
-  var FILES = { world: 'hd_world.glb', slither: 'hd_slither.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', portal: 'hd_portal.glb', sky: 'hd_sky.jpg', data: 'level.json' };
+  var FILES = { world: 'hd_world.glb', slither: 'hd_slither_misty.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', portal: 'hd_portal.glb', sky: 'hd_sky.jpg', data: 'level.json' };
 
   function boot() {
     if (!(window.__gm && window.__gm.ready && window.__gmGame && window.__gmX && window.__gmGame.gm2)) { setTimeout(boot, 150); return; }
@@ -105,7 +105,7 @@
 
     // ---------------------------------------------------------------- loading
     function fetchBuf(name, onProgress) {
-      return fetch(BASE + FILES[name] + (name === 'portal' ? '?v=1216f' : '?v=1214d')).then(function (r) {
+      return fetch(BASE + FILES[name] + (name === 'portal' ? '?v=1216f' : name === 'slither' ? '?v=1217a' : '?v=1214d')).then(function (r) {
         if (!r.ok) throw new Error(FILES[name] + ' ' + r.status);
         var total = Number(r.headers.get('content-length')) || 0;
         if (!r.body || !total) return r.arrayBuffer().then(function (b) { onProgress(b.byteLength, b.byteLength); return b; });
@@ -318,17 +318,18 @@
       fang: { letter: 'v', hp: 60, speed: 7.6, height: 2, label: 'JET FANG' },
       cobra: { letter: 'v', hp: 50, speed: 5.6, height: 2, label: 'HOOD STRIKE' },
       hive: { letter: 'e', hp: 180, speed: 4.8, height: 3, label: 'CRIMSON TITAN' },
-      slither: { letter: 'e', hp: 900, speed: 6, height: 2.3, label: 'SLITHER' }
+      slither: { letter: 'e', hp: 900, speed: 6, height: 3.1, label: 'SLITHER' }
     };
     function dressEnemy(e, kind) {
       var cfg = VIPER[kind], src = L.models[kind];
       e.gmHD = kind; e.def = Object.assign({}, e.def, { speed: cfg.speed, hp: cfg.hp, poise: kind === 'slither' ? 999 : kind === 'hive' ? 40 : e.def.poise });
       e.hp = e.maxHp = cfg.hp;
-      if (kind === 'hive') e.radius = 0.75; if (kind === 'slither') e.radius = 0.85;
+      if (kind === 'hive') e.radius = 0.75; if (kind === 'slither') e.radius = 1.15;
       // the Hive is now Misty's Crimson Viper Titan: rigged, posed by the story module
       if (kind === 'hive' && window.__gm4 && window.__gm4.dress && window.__gm4.dress(e, 'titan')) return;
       if (!src) return;
-      var m = src.clone(true);
+      var skinned = false; src.traverse(function (o) { if (o.isSkinnedMesh) skinned = true; });
+      var m = skinned ? cloneSkinned(src) : src.clone(true);
       // fit to height from the geometry bounds
       var minY = 1e9, maxY = -1e9; m.updateMatrixWorld(true);
       m.traverse(function (o) { if (o.isMesh) { o.geometry.computeBoundingBox(); var bb = o.geometry.boundingBox; T1.set(0, bb.min.y, 0).applyMatrix4(o.matrixWorld); T2.set(0, bb.max.y, 0).applyMatrix4(o.matrixWorld); minY = Math.min(minY, T1.y, T2.y); maxY = Math.max(maxY, T1.y, T2.y); o.castShadow = true; o.frustumCulled = false; } });
@@ -337,6 +338,60 @@
       if (e.cm.model) e.cm.model.visible = false;
       (e.cm.pivot || e.cm.root).add(m);
       e.gmModel = m; e.cm.height = cfg.height;
+      if (skinned && kind === 'slither') {          // Misty's Pink Serpent Warrior: serpent rig, posed in serpentAnimate()
+        var B = {}; m.traverse(function (o) { if (o.isBone) B[o.name] = o; });
+        e.gmRig = B.tail_1 ? { B: B, cur: {} } : null;
+        e.cm.root.traverse(function (o) { if (o.isLight || o.isGmVLight) { o.intensity *= 0.3; o.position.y = Math.max(o.position.y, cfg.height + 0.6); } });
+        m.traverse(function (o) { if (o.isMesh && o.material && o.material.emissive) { o.material.emissive.setHex(0x5a2a44); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.5; } });   // reads pink, not purple, in the dark
+      }
+    }
+    function cloneSkinned(src) {       // own bones + materials per copy
+      var clone = src.clone(true), sm = [], cm = [], bones = {};
+      src.traverse(function (o) { if (o.isSkinnedMesh) sm.push(o); });
+      clone.traverse(function (o) { if (o.isSkinnedMesh) cm.push(o); if (o.isBone) bones[o.name] = o; });
+      cm.forEach(function (mm, i) {
+        var sk = sm[i].skeleton; mm.bind(new sk.constructor(sk.bones.map(function (b) { return bones[b.name]; }), sk.boneInverses), sm[i].bindMatrix);
+        mm.material = mm.material.clone(); mm.frustumCulled = false;
+        var mt = mm.material; if (mt.metalness != null) { mt.metalness = Math.min(mt.metalness, 0.3); mt.envMapIntensity = 0.35; if (mt.roughness != null) mt.roughness = Math.max(mt.roughness, 0.55); }
+      });
+      return clone;
+    }
+    // ---------------------------------------------------------------- Slither's body: no legs, all serpent
+    var _qa = new X.Quat(), _qb = new X.Quat(), _qc = new X.Quat(), AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
+    function setBone(R, name, x, y, z, dt) {        // smooth toward (pitch x, yaw y, roll z), applied roll -> pitch -> yaw
+      var b = R.B[name]; if (!b) return;
+      var c = R.cur[name] || (R.cur[name] = [0, 0, 0]), k = Math.min(1, dt * 12);
+      c[0] += (x - c[0]) * k; c[1] += (y - c[1]) * k; c[2] += (z - c[2]) * k;
+      _qa.setFromAxisAngle(AY, c[1]); _qb.setFromAxisAngle(AX, c[0]); _qc.setFromAxisAngle(AZ, c[2]);
+      b.quaternion.copy(_qa).multiply(_qb).multiply(_qc);
+    }
+    function serpentAnimate(e, dt) {
+      var R = e.gmRig, S = e.gmS || {}, a = e.gmAnim || (e.gmAnim = { ph: Math.random() * 6 });
+      var sp = Math.hypot(e.vel.x, e.vel.z), md = S.moveData, t = md ? md.t : 0, kind = md ? md.kind : '';
+      a.ph += dt * (2 + sp * 0.55);
+      var amp = 0.55 + Math.min(1, sp / 5) * 0.9, ph = a.ph;
+      // the slither: an S-wave runs up the rising tail, the head stays level
+      var P = { tail_1: [0, 0, Math.sin(ph) * 0.1 * amp], tail_2: [0, 0, Math.sin(ph - 0.9) * 0.16 * amp], tail_3: [0, 0, Math.sin(ph - 1.8) * 0.14 * amp],
+        spine_01: [Math.sin(ph * 0.5) * 0.03, 0, Math.sin(ph - 2.6) * 0.08 * amp], spine_02: [0.06, 0, 0], neck_01: [0, 0, 0], head: [0.1, 0, 0] };
+      P.neck_01[2] = -(P.tail_1[2] + P.tail_2[2] + P.tail_3[2] + P.spine_01[2]) * 0.7;
+      var armDown = 1.0, armFwd = 0.55, elbow = 0.9, sw = Math.sin(ph * 0.5) * 0.12;
+      var lean = 0, rear = 0, reach = 0, shake = 0;
+      if (kind === 'lash' && !md.done) { var k = clamp(t / 0.8, 0, 1); rear = 0.55 * k; armFwd = 0.55 - 0.8 * k; }   // coils back...
+      if (kind === 'recover' && S.lastMove === 'lash' && t < 0.5) { var k2 = 1 - t / 0.5; lean = 0.85 * k2; reach = k2; }  // ...and strikes
+      if (kind === 'mist') { if (t < 1.2) rear = 0.5 * clamp(t / 1.2, 0, 1); else lean = 0.5 * clamp(1 - (t - 1.2) / 0.4, 0, 1); }
+      if (kind === 'lock') { lean = 0.35; reach = 1; if (S.lock) { shake = 1; armFwd = 1.5; elbow = 1.7; armDown = 0.45; } }
+      if (kind === 'enrage') { rear = 0.5; armDown = -0.6; shake = 1; }
+      if (kind === 'stagger') { rear = 0.45 * Math.max(0, 1 - t * 1.2); shake = 0.5; }
+      if (S.phase === 'intro') { armDown = 0.85; }
+      if (reach) { armFwd = Math.max(armFwd, 0.55 + 0.9 * reach); armDown = Math.min(armDown, 1.0 - 0.6 * reach); elbow = Math.min(elbow, 0.9 - 0.6 * reach); }
+      // pitch: + leans forward, - rears back
+      P.tail_2[0] += lean * 0.25 - rear * 0.2; P.tail_3[0] += lean * 0.35 - rear * 0.3; P.spine_01[0] += lean * 0.3 - rear * 0.2; P.neck_01[0] += lean * 0.1 - rear * 0.3; P.head[0] += lean * 0.15 + rear * 0.25;
+      if (shake) { var sh = Math.sin(G.time * 34) * 0.05 * shake; P.spine_01[2] += sh; P.neck_01[2] -= sh; }
+      for (var n in P) setBone(R, n, P[n][0], P[n][1], P[n][2], dt);
+      // arms: down from the T-pose, forward into a claw
+      setBone(R, 'upperarm_l', 0, -armFwd + sw, -armDown, dt); setBone(R, 'upperarm_r', 0, armFwd + sw, armDown, dt);
+      setBone(R, 'lowerarm_l', 0, -elbow, 0, dt); setBone(R, 'lowerarm_r', 0, elbow, 0, dt);
+      setBone(R, 'hand_l', 0, -0.3, 0, dt); setBone(R, 'hand_r', 0, 0.3, 0, dt);
     }
     function spawnViper(v) {
       var e = G.spawnEnemy(VIPER[v.kind].letter, new V3(v.pos[0], 0, v.pos[2]));
@@ -661,6 +716,7 @@
     // ---------------------------------------------------------------- hooks into the game
     function animate(e, dt) {
       var m = e.gmModel; if (!m) return;
+      if (e.gmRig) { serpentAnimate(e, dt); if (!(e.gmS && e.gmS.phase === 'ko')) { m.rotation.x *= 0.85; m.rotation.z *= 0.85; } return; }
       var a = e.gmAnim || (e.gmAnim = { ph: Math.random() * 6, lean: 0, y0: m.position.y });
       var sp = Math.hypot(e.vel.x, e.vel.z), att = e.state === 'attack' || e.state === 'windup' || (e.gmS && e.gmS.busy && e.gmS.moveData && /lash|lock/.test(e.gmS.moveData.kind));
       a.ph += dt * (4 + sp * 1.4);

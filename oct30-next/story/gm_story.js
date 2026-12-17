@@ -110,7 +110,12 @@
       try { G.particles.update(dt); G.trans.update(dt); } catch (e) {}
       try { G.input.endFrame(); } catch (e) {}
     }
-    function runLoop(mode, fn) { S.mode = mode; loopFn = fn; lastT = 0; if (!rafId) rafId = requestAnimationFrame(frame); }
+    function runLoop(mode, fn) { S.mode = mode; loopFn = fn; lastT = 0; hipWheels(false); if (!rafId) rafId = requestAnimationFrame(frame); }
+    // Vixen's big hip tires ride the skate-wheel bones, so they bob when the fight poses bend her legs: inline skates only in scenes and 1-on-1s
+    function hipWheels(show) {
+      var m = V && V.cm && V.cm.model; if (!m) return;
+      m.traverse(function (o) { if (o.isMesh && o.material && /HipTire|HipHubGlow|HipFrame/.test(o.material.name || '')) o.visible = show; });
+    }
     function stopLoop() { S.mode = null; loopFn = null; }
 
     // ============================================================ who's who on the field
@@ -483,14 +488,16 @@
     }
     function readInput(f) {
       var I = G.input, k = function (c) { return I.down(c); }, h = function (c) { return I.hit(c); };
-      var left = k('KeyA') || k('ArrowLeft') || padState.left, right = k('KeyD') || k('ArrowRight') || padState.right;
-      var up = k('KeyW') || k('ArrowUp') || k('Space') || padState.up, down = k('KeyS') || k('ArrowDown') || padState.down;
+      var GP = window.__gmPad || { st: {}, hit: {} }, gs = GP.st, gh = GP.hit;           // PS / Xbox controller
+      var left = k('KeyA') || k('ArrowLeft') || padState.left || gs.left, right = k('KeyD') || k('ArrowRight') || padState.right || gs.right;
+      var up = k('KeyW') || k('ArrowUp') || k('Space') || padState.up || gs.up, down = k('KeyS') || k('ArrowDown') || padState.down || gs.down;
       var inp = {
         fwd: f.dir > 0 ? right : left, back: f.dir > 0 ? left : right, up: up, down: down,
-        upHit: h('KeyW') || h('ArrowUp') || h('Space') || padHit.up,
-        lp: h('KeyU') || padHit.lp, hp: h('KeyI') || padHit.hp, lk: h('KeyJ') || padHit.lk, hk: h('KeyK') || padHit.hk,
-        thr: h('KeyH') || padHit.thr, sp: h('KeyO') || padHit.sp, blk: k('KeyL') || padState.blk
+        upHit: h('KeyW') || h('ArrowUp') || h('Space') || padHit.up || gh.up,
+        lp: h('KeyU') || padHit.lp || gh.lp, hp: h('KeyI') || padHit.hp || gh.hp, lk: h('KeyJ') || padHit.lk || gh.lk, hk: h('KeyK') || padHit.hk || gh.hk,
+        thr: h('KeyH') || padHit.thr || gh.thr, sp: h('KeyO') || padHit.sp || gh.sp, blk: k('KeyL') || padState.blk || gs.blk
       };
+      if (GP.hit) GP.hit = {};
       if (inp.lp && inp.lk) inp.thr = true;
       // motion buffer for keyboard specials / dashes
       var dirNow = inp.down && inp.fwd ? 'df' : inp.down ? 'd' : inp.fwd ? 'f' : inp.back ? 'b' : 'n', now = D.clock;
@@ -1188,7 +1195,7 @@
       camPosT.copy(cam.position); camLookT.copy(V.pos).setY(1.2); camSnap();
     }
     function backToArena() {
-      stopLoop(); unisolate(); keyOn(false);
+      stopLoop(); unisolate(); keyOn(false); hipWheels(true);
       document.body.classList.remove('gm4-story', 'gm4-duel');
       [V, G.kailee].concat((G.allies || []).map(function (a) { return a.a; })).forEach(function (a) { if (a) { resetVisual(a); a.vel.set(0, 0, 0); a.y = 0; a.vy = 0; } });
       G.camInit = false; G.setState('playing');
@@ -1260,9 +1267,9 @@
 
     // ============================================================ triggers in the arena
     var O = { resetRun: G.resetRun, retryWave: G.retryWave, spawnEnemy: G.spawnEnemy, update: G.update };
-    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; return r; };
+    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); hipWheels(true); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; return r; };
     var CD_KEYS = ['cd06', 'cd04', 'cd03', 'cd02', 'cd01'];        // Cinder's crew skates the Dockyard wave before his 1-on-1
-    G.retryWave = function () { var r = O.retryWave.apply(this, arguments); S.marked = {}; return r; };
+    G.retryWave = function () { var r = O.retryWave.apply(this, arguments); if (!S.mode) hipWheels(true); S.marked = {}; return r; };
     var BEAT_FOR_WAVE = { 1: 'cinder', 2: 'slick', 3: 'falcon' };
     G.spawnEnemy = function (letter, pos) {
       var e = O.spawnEnemy.apply(this, arguments);
