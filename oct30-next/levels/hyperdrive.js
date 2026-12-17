@@ -19,6 +19,21 @@
    Test hooks: window.__gm3.start() jumps straight to Level 2.                                        */
 (function () {
   'use strict';
+  // Any game error shows as a small red line at the bottom of the screen, so a freeze can be screenshotted instead of guessed at
+  (function () {
+    var shown = {}, box = null;
+    function show(msg) {
+      if (shown[msg] || Object.keys(shown).length > 4) return; shown[msg] = 1;
+      if (!box) { box = document.createElement('div'); box.id = 'gm-err'; box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:100001;max-width:70vw;font:12px/1.35 monospace;color:#ff5a7a;background:#000c;padding:4px 7px;border-left:3px solid #ff0080;pointer-events:none;white-space:pre-wrap'; document.body.appendChild(box); }
+      box.textContent += (box.textContent ? '\n' : '') + 'ERROR: ' + msg.slice(0, 220);
+    }
+    window.__gmErr = show;
+    window.addEventListener('error', function (e) {
+      var f = String(e.filename || '');
+      if (!/oct30-next|github\.io|app:\/\/|localhost/.test(f)) return;            // ignore browser extensions
+      show((e.message || 'error') + ' @ ' + f.split('/').pop().split('?')[0] + ':' + e.lineno);
+    });
+  })();
   var BASE = 'levels/hyperdrive/';
   var PORTAL_Z = 213.5;          // the portal stands against the Apex back wall
   var FILES = { world: 'hd_world.glb', slither: 'hd_slither_misty.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', portal: 'hd_portal.glb', sky: 'hd_sky.jpg', data: 'level.json' };
@@ -104,19 +119,28 @@
     })();
 
     // ---------------------------------------------------------------- loading
-    function fetchBuf(name, onProgress) {
-      return fetch(BASE + FILES[name] + (name === 'portal' ? '?v=1216f' : name === 'slither' ? '?v=1217a' : '?v=1214d')).then(function (r) {
+    function fetchBuf(name, onProgress, retry) {
+      // a download that stops moving for 25 s is cancelled and tried once more, instead of leaving the loading screen up forever
+      var ac = window.AbortController ? new AbortController() : null, dog = 0;
+      function kick() { clearTimeout(dog); if (ac) dog = setTimeout(function () { ac.abort(); }, 25000); }
+      kick();
+      var ver = name === 'portal' ? '?v=1216f' : name === 'slither' ? '?v=1217a' : name === 'world' ? '?v=1217b' : '?v=1214d';
+      return fetch(BASE + FILES[name] + ver, ac ? { signal: ac.signal } : undefined).then(function (r) {
         if (!r.ok) throw new Error(FILES[name] + ' ' + r.status);
         var total = Number(r.headers.get('content-length')) || 0;
         if (!r.body || !total) return r.arrayBuffer().then(function (b) { onProgress(b.byteLength, b.byteLength); return b; });
         var reader = r.body.getReader(), chunks = [], got = 0;
         function pump() {
           return reader.read().then(function (res) {
-            if (res.done) { var out = new Uint8Array(got), o = 0; chunks.forEach(function (c) { out.set(c, o); o += c.length; }); return out.buffer; }
-            chunks.push(res.value); got += res.value.length; onProgress(got, total); return pump();
+            if (res.done) { clearTimeout(dog); var out = new Uint8Array(got), o = 0; chunks.forEach(function (c) { out.set(c, o); o += c.length; }); return out.buffer; }
+            kick(); chunks.push(res.value); got += res.value.length; onProgress(Math.min(got, total), total); return pump();
           });
         }
         return pump();
+      }).then(function (b) { clearTimeout(dog); return b; }, function (e) {
+        clearTimeout(dog);
+        if (!retry) { console.warn('[gm-hyperdrive] retrying ' + FILES[name], e); return fetchBuf(name, onProgress, true); }
+        throw e;
       });
     }
     var progress = {};
@@ -257,6 +281,46 @@
       G.setObjective('Skate the Hyperdrive. Slither waits at the Apex.');
       L.introLineT = 0.4;
     }
+    // The world has ~700 textures and ~250 materials. Doing all of that on the first frame froze some PCs and blacked out phones,
+    // so it happens here in small slices while the loading bar is still up.
+    var R = null, probe = new X.Mesh(new X.Box(0.001, 0.001, 0.001), new X.Basic({ colorWrite: false, depthWrite: false, depthTest: false }));
+    probe.frustumCulled = false; probe.renderOrder = -999; probe.name = 'gm3_probe'; probe.userData.gmKeep = true;
+    probe.onBeforeRender = function (r) { R = r; }; scene.add(probe);
+    function warmUp() {
+      if (L.warm) return Promise.resolve();
+      var texs = [], seen = new Set(), roots = [L.world].concat(Object.keys(L.models).map(function (k) { return L.models[k]; }));
+      roots.forEach(function (root) {
+        if (root) root.traverse(function (o) {
+          if (!o.isMesh) return;
+          (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+            if (m) for (var k in m) { var t = m[k]; if (t && t.isTexture && !seen.has(t)) { seen.add(t); texs.push(t); } }
+          });
+        });
+      });
+      var i = 0, total = texs.length + 1, tW = performance.now();
+      function say() { loadSub.textContent = 'BUILDING HYPERDRIVE ' + Math.round(i / total * 100) + '%'; loadBar.style.width = Math.round(i / total * 100) + '%'; }
+      return new Promise(function (res) {
+        (function step() {
+          if (!R) { setTimeout(step, 50); return; }            // renderer not seen yet (first frame) - wait a moment
+          var t0 = performance.now();
+          while (i < texs.length && performance.now() - t0 < 10) { try { R.initTexture(texs[i]); } catch (e) {} i++; }
+          say();
+          if (i < texs.length) setTimeout(step, 0); else res();
+        })();
+      }).then(function () { i = total; say(); L.warm = true; L.tTex = performance.now() - tW; });
+    }
+    function warmShaders() {                // after begin(): the world is in the scene with Hyperdrive's lights
+      var t0 = performance.now();
+      loadSub.textContent = 'BUILDING SHADERS';
+      var done = new Promise(function (res) {
+        try {
+          if (!R) return res();
+          if (R.compileAsync) R.compileAsync(scene, G.camera).then(res, res);
+          else { R.compile(scene, G.camera); res(); }
+        } catch (e) { res(); }
+      });
+      return Promise.race([done, new Promise(function (res) { setTimeout(res, 20000); })]).then(function () { L.tShader = performance.now() - t0; });
+    }
     function startLevel2(fromWin) {
       if (L.level === 2 || L.starting) return;
       L.starting = true;
@@ -265,8 +329,10 @@
       setProgress();
       snd(function () { PA.tone('sine', 55, 110, 1.4, 0.5); });
       var t0 = performance.now();
-      prepare().then(function () {
+      prepare().then(warmUp).then(function () {
         begin(true);
+        return warmShaders();
+      }).then(function () {
         var wait = Math.max(0, 1600 - (performance.now() - t0));
         setTimeout(function () {
           L.starting = false;
@@ -282,6 +348,21 @@
         G.state = 'playing'; O.win.call(G);
       });
     }
+    (function () {
+      var cv = document.getElementById('c'); if (!cv) return;
+      cv.addEventListener('webglcontextlost', function (ev) {
+        ev.preventDefault();
+        var d = document.getElementById('gm-gl-lost'); if (d) return;
+        d = document.createElement('div'); d.id = 'gm-gl-lost';
+        d.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font:600 15px Arial,sans-serif;text-align:center;padding:20px';
+        d.innerHTML = '<div style="font:900 26px Impact,Arial Black,sans-serif;letter-spacing:.12em;color:#ff0080">GRAPHICS RESET</div>' +
+          '<div>This device ran out of graphics memory.<br>Close other tabs or apps, then reload. Your level choice stays on the title screen.</div>' +
+          '<button style="font:900 16px Impact,Arial Black,sans-serif;letter-spacing:.15em;background:#ff0080;color:#000;border:0;padding:12px 30px;cursor:pointer">RELOAD</button>';
+        d.querySelector('button').onclick = function () { location.reload(); };
+        document.body.appendChild(d);
+        console.error('[gm-hyperdrive] WebGL context lost', L.level);
+      }, false);
+    })();
     function backToDock() {
       if (L.level !== 2) return;
       G.clearDynamic(); resetLevelState(); leaveWorld(); L.level = 1; L.slither = null; setScreens(false); L.trickTotal = 0;
@@ -866,6 +947,15 @@
       portalTick(dt);
       if (L.slither && L.slither.gmS && L.slither.gmS.phase === 'last' && L.slither.gmS.window <= 0) openWindow(L.slither, 12);
       return O.update.call(this, A);
+    };
+    var hdUpdate = G.update;
+    G.update = function (A) {
+      if (L.level !== 2) return hdUpdate.apply(this, arguments);
+      try { return hdUpdate.apply(this, arguments); }
+      catch (err) {
+        L.errN = (L.errN || 0) + 1;
+        if (L.errN <= 3) { console.error('[gm-hyperdrive] frame error', err); if (window.__gmErr) window.__gmErr('Hyperdrive: ' + (err && err.message || err) + ' ' + String(err && err.stack || '').split('\n')[1]); }
+      }
     };
 
     // ---------------------------------------------------------------- Level Select (title screen)

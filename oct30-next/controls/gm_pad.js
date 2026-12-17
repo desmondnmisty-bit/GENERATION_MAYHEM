@@ -58,6 +58,10 @@
     var I = G.input; if (!I || I.__gmPadHooked || typeof I.pollGamepad !== 'function') return;
     var orig = I.pollGamepad;
     I.pollGamepad = function () {
+      try { return padPoll.call(this); }
+      catch (err) { if (!I.__padErr) { I.__padErr = 1; console.error('[gm-pad]', err); if (window.__gmErr) window.__gmErr('Controller: ' + (err && err.message || err)); } }
+    };
+    var padPoll = function () {        // the game polls the pad first thing every frame: an error here must never stop the frame
       if (mode() !== 'arena') {
         if (this.padHeld) for (var k of Array.from(this.padHeld)) { this.padHeld.delete(k); window.dispatchEvent(new KeyboardEvent('keyup', { code: k, key: k })); }
         if (this.padMove) { this.padMove.x = 0; this.padMove.y = 0; }
