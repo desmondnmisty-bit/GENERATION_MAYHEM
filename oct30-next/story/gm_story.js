@@ -120,6 +120,17 @@
 
     // ============================================================ who's who on the field
     function allyActor(key) { var a = (G.allies || []).find(function (x) { return x.key === key; }); return a ? a.a : null; }
+    // Brianna's and Payton's war-rig models were built facing backwards (-Z) while every character turns as if it faces +Z,
+    // so they skated and talked with their backs turned. Turn the model 180 degrees inside its root once: skating, fights,
+    // scenes and aiming all follow. (The big wheels check their own direction, so they still roll forward.)
+    function fixDaughters() {
+      (G.allies || []).forEach(function (al) {
+        var m = al.a && al.a.cm && al.a.cm.model;
+        if (!m || !al.warRig || m.userData.gmFlip) return;
+        m.rotation.y += Math.PI; m.userData.gmFlip = true;
+      });
+    }
+    fixDaughters(); setTimeout(fixDaughters, 1500);
     function actorFor(id, opp) {
       if (id === 'vixen') return V;
       if (id === 'kailee') return G.kailee;
