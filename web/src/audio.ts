@@ -259,7 +259,7 @@ export class Sfx {
     return new Promise((res) => {
       const ss = (window as any).speechSynthesis as SpeechSynthesis | undefined;
       if (!ss || this.muted) { setTimeout(res, 400 + line.length * 55); return; }
-      const P: Record<string, [number, number]> = { VIXEN: [0.85, 0.95], KAILEE: [1.25, 1.08], BRIANNA: [0.95, 1.0], PAYTON: [1.05, 0.9], KAMYRN: [1.35, 1.12], LILI: [1.6, 1.15], FANG: [0.6, 0.9], COBRA: [0.5, 0.8] };
+      const P: Record<string, [number, number]> = { VIXEN: [0.85, 0.95], KAILEE: [1.25, 1.08], BRIANNA: [0.95, 1.0], PAYTON: [1.05, 0.9], JUNO: [1.35, 1.12], ECHO: [1.6, 1.15], FANG: [0.6, 0.9], COBRA: [0.5, 0.8] };
       const [pitch, rate] = P[speaker] ?? [1, 1];
       const u = new SpeechSynthesisUtterance(line.replace(/…/g, ', '));
       const vs = ss.getVoices().filter((v) => /^en/i.test(v.lang));

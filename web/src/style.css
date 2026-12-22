@@ -120,7 +120,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; colo
 #sys-btns button { font: 700 13px Arial, sans-serif; color: #fff; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.35); padding: 6px 12px; cursor: pointer; }
 #coms { position: absolute; left: 22px; bottom: 110px; max-width: 420px; font: 600 17px Arial, sans-serif; color: #fff; background: rgba(0,20,10,0.6); border-left: 4px solid var(--grn); padding: 8px 12px; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
 #coms b { color: var(--grn); margin-right: 6px; }
-#coms.lili b { color: #ff8ad8; } #coms.lili { border-left-color: #ff8ad8; }
+#coms.echo b { color: #ff8ad8; } #coms.echo { border-left-color: #ff8ad8; }
 
 .fill.brianna { background: linear-gradient(90deg, #0a5c36, #1fd18a); }
 .fill.payton { background: linear-gradient(90deg, #5a1fb0, #b98aff); }
