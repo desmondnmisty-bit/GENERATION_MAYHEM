@@ -9,9 +9,9 @@ Her daughters — **Brianna, Kailee, and Payton** — make dumb decisions and ge
 
 Vixen gets the phone call that they have contracted her kids. Rage. Kitchen destroyed. Garage. Dusty cabinet. **War Rig**. She straps in and comes out of retirement — **Mama Bear**, fighting to protect her legacy.
 
-**Cold open (cutscene movie):** pregnant + hubby → births of Brianna, Kailee, Payton → quick happy life flashes → husband dies → devastated → OK / moving on → Payton’s girls Kamyrn + Lili (emotion) → blood contracts / phone call → kitchen RAGE → garage cabinet → dusty War Rig → strap in → **CAN YOU SURVIVE THE CIRCUIT.**
+**Cold open (cutscene movie):** pregnant + hubby → births of Brianna, Kailee, Payton → quick happy life flashes → husband dies → devastated → OK / moving on → Payton’s girls Juno + Echo (emotion) → blood contracts / phone call → kitchen RAGE → garage cabinet → dusty War Rig → strap in → **CAN YOU SURVIVE THE CIRCUIT.**
 
-In-match: Kamyrn + Lili = coms only. Jessica ≠ daughter.
+In-match: Juno + Echo = coms only. Jessica ≠ daughter.
 **Cutscene wardrobe:** same faces as the roster — **normal daily wear only**, never arena kits / War Rig gear in the life-flash.
 
 
@@ -30,7 +30,7 @@ Rusted multi-tier shipping hub → lethal combat track: crane bottlenecks, oil s
 ## Support
 - **Ref Bot** — match calls  
 - **Med Bot** — between-round heal / patch kits (Soft rebuild from `VEH_MED_BOT_ref`)  
-- **Kamyrn + Lili** — Payton’s daughters / grandkids; **in cutscene movies** for backstory + emotion; **in-match = coms voices only** (never on the arena)
+- **Juno + Echo** — Payton’s daughters / grandkids; **in cutscene movies** for backstory + emotion; **in-match = coms voices only** (never on the arena)
 
 ## Do not invent
 - Jessica as a contracted daughter  
