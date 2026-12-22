@@ -252,7 +252,7 @@ export class StartMenu {
 
 // ---------------------------------------------------------------- ColdOpen (scripts/ui/cold_open.gd)
 export const COLD_OPEN_MOVIE = 'intro/GM_ColdOpen_Full_v003_nocrawl_cutjails_crate_survive.mp4';
-const FALLBACK_STILLS = ['intro/fallback_stills/desmond_would_not_work.jpg', 'intro/fallback_stills/desmond_lazy_cheat.jpg'];
+const FALLBACK_STILLS = ['intro/01_call.png', 'intro/04_muzzle_on.png'];
 /** Movie only, full screen with SKIP >>. Skip (button or skip_intro: Esc / Backspace / Tab / Start) or the end of the movie
  *  calls onDone (Dockyard). If the movie can't play, the fallback stills show for still_seconds each (Enter / click advances). */
 export class ColdOpen {
