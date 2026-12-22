@@ -245,7 +245,7 @@ export class Game {
       }
     }
   }
-  // ------------------------------------------------------------------ Kamyrn + Lili coms (DOCK_DIALOGUE_PACK §C, text radio — no VO clips exist yet)
+  // ------------------------------------------------------------------ Juno + Echo coms (DOCK_DIALOGUE_PACK §C, text radio — no VO clips exist yet)
   private comsT = 0; private comsCd: Record<string, number> = {}; private lowHpCd = 0;
   /** Show a coms line AND speak it (stub TTS until real VO clips exist), queued so lines never talk over each other. */
   private voicePending = 0;
@@ -258,19 +258,19 @@ export class Game {
     this.voiceQ = this.voiceQ.then(() => {
       if (gen !== this.voiceGen || this.state === 'cutscene' || this.time - t0 > 8) return;
       const el = document.getElementById('coms');
-      if (el) { el.className = who === 'LILI' ? 'lili' : who === 'PAYTON' ? 'payton' : who === 'VIXEN' ? 'vixen' : ''; el.innerHTML = `<b>📻 ${who}:</b>${line}`; el.style.opacity = '1'; }
+      if (el) { el.className = who === 'ECHO' ? 'echo' : who === 'PAYTON' ? 'payton' : who === 'VIXEN' ? 'vixen' : ''; el.innerHTML = `<b>📻 ${who}:</b>${line}`; el.style.opacity = '1'; }
       this.comsT = 99; sfx.radio();
       return sfx.say(who, line).then(() => { this.comsT = 1.2; });
     }).catch(() => {}).finally(() => { this.voicePending = Math.max(0, this.voicePending - 1); });
   }
   coms(id: string) {
     const L: Record<string, [string, string]> = {
-      COM_L2_0: ['KAMYRN', 'Swarm on the approach — Scar Swarm. Stay tight.'], COM_L2_1: ['LILI', 'Cobra in the Ring Hall. Hood Strike — watch the hood.'],
-      COM_L2_2: ['KAMYRN', 'Jet Fang diving the corridor. Hop it.'], COM_L2_3: ['LILI', "Hive's nest is in the core. Bring everybody home, Grandma."],
-      COM_KAM_01: ['KAMYRN', "Vixen on coms. Berth's hot — keep skating."], COM_LIL_01: ['LILI', "Grandma you got this. Don't stop."],
-      COM_KAM_02: ['KAMYRN', 'IRS on your six. Check left.'], COM_LIL_02: ['LILI', "Kailee's with you — stay loud."],
-      COM_KAM_03: ['KAMYRN', "Slither's nest ahead. End him."], COM_LIL_03: ['LILI', 'Grandma? Please get up.'],
-      COM_KAM_04: ['KAMYRN', "Berth cleared. Next room. Don't freeze."], COM_LIL_04: ['LILI', "You're almost home. Bring Mom back."],
+      COM_L2_0: ['JUNO', 'Swarm on the approach — Scar Swarm. Stay tight.'], COM_L2_1: ['ECHO', 'Cobra in the Ring Hall. Hood Strike — watch the hood.'],
+      COM_L2_2: ['JUNO', 'Jet Fang diving the corridor. Hop it.'], COM_L2_3: ['ECHO', "Hive's nest is in the core. Bring everybody home, Grandma."],
+      COM_KAM_01: ['JUNO', "Vixen on coms. Berth's hot — keep skating."], COM_LIL_01: ['ECHO', "Grandma you got this. Don't stop."],
+      COM_KAM_02: ['JUNO', 'IRS on your six. Check left.'], COM_LIL_02: ['ECHO', "Kailee's with you — stay loud."],
+      COM_KAM_03: ['JUNO', "Slither's nest ahead. End him."], COM_LIL_03: ['ECHO', 'Grandma? Please get up.'],
+      COM_KAM_04: ['JUNO', "Berth cleared. Next room. Don't freeze."], COM_LIL_04: ['ECHO', "You're almost home. Bring Mom back."],
     };
     const l = L[id]; if (!l) return;
     if ((this.comsCd[id] ?? -99) > this.time - 8) return;
@@ -2010,7 +2010,7 @@ export class Game {
     else { const k = THREE.MathUtils.smoothstep(t, 5.4, 8.0); cam.position.set(-2.3 + k * 2.0, cy + 3.7 - k * 1.3, 186 - 2.5 + k * 3.5); cam.lookAt(0, cy + 2.2, 186 + 9); }
     if (this.slither) { this.slither.position.y = 30 + Math.sin(t * 2.2) * 0.04; this.slither.rotation.y = Math.PI + Math.sin(t * 0.9) * 0.12; }
     if (t < 0.6) { f.style.transition = 'none'; f.style.background = '#000'; f.style.opacity = String(1 - t / 0.6); }
-    if (t > 6.3 && t - dt <= 6.3) { this.banner('SLITHER', 'WAITING AT THE TOP', 2); sfx.gateOpen(); this.comsLine('LILI', "That's Slither. Don't let him get close."); }
+    if (t > 6.3 && t - dt <= 6.3) { this.banner('SLITHER', 'WAITING AT THE TOP', 2); sfx.gateOpen(); this.comsLine('ECHO', "That's Slither. Don't let him get close."); }
     if (t > 8.4) { f.style.transition = 'none'; f.style.background = '#000'; f.style.opacity = String(Math.min(1, (t - 8.4) / 0.7)); }
     if (t > 9.4) this.beginSlitherFight();
     this.world.update(dt, this.time, this.vixen.pos);
@@ -2031,7 +2031,7 @@ export class Game {
     const bn = this.hud['boss'].querySelector('.bn'); if (bn) bn.textContent = 'SLITHER — PINK VIPER APEX';
     this.banner('SLITHER', 'TOP OF HYPERDRIVE — SURVIVE', 2.2);
     this.setObjective('SLITHER — hit him, keep moving, survive');
-    this.comsLine('KAMYRN', 'He\'s faster than anything down there. Stay on him!');
+    this.comsLine('JUNO', 'He\'s faster than anything down there. Stay on him!');
   }
   /** soft clamp so nobody (Slither included) leaves the silver flat */
   private clampTop(p: THREE.Vector3, r: number) {
@@ -2060,7 +2060,7 @@ export class Game {
       if (S.esc > 2.0 && this.apex === 'escape') {
         this.apex = 'end'; this.apexT = 0; this.hud['boss'].classList.add('hidden');
         this.banner('SLITHER ESCAPED', 'NOBODY WINS — WORSE FOR WEAR', 4);
-        this.setObjective('He got away. Regroup.'); this.comsLine('LILI', "He's gone... through the dome. We're done for now.");
+        this.setObjective('He got away. Regroup.'); this.comsLine('ECHO', "He's gone... through the dome. We're done for now.");
       }
       return;
     }
@@ -2217,8 +2217,8 @@ export class Game {
     Object.assign(this.k, { downed: false, downT: 0, atkCd: 0, shootCd: 0, lastDmg: -99, target: null, recoverT: 0, slideCd: 4, slideT: 0, slideHits: 0, slideTgt: null });
     this.placeHeroes(-4);
     this.spawnMines(); this.comsCd = {}; this.lowHpCd = 0;
-    this.comsLine('KAMYRN', "You're in Hyperdrive. Whole base is crawling with Vipers.");
-    this.comsLine('LILI', "Skate fast. Don't stop. Watch the mines.");
+    this.comsLine('JUNO', "You're in Hyperdrive. Whole base is crawling with Vipers.");
+    this.comsLine('ECHO', "Skate fast. Don't stop. Watch the mines.");
     this.banner('LEVEL 2 — HYPERDRIVE', 'PINK VIPER DEN · SWARM / COBRA / FANG / HIVE', 2.4);
     this.setObjective('Skate the approach lane — clear the Scar Swarm (decks + rails on both sides)');
     this.doorT = -1; this.spawnTurrets(); this.resetApex(); this.loadSlither();
@@ -2251,13 +2251,13 @@ export class Game {
       this.rageT = 6; sfx.rage(); this.shake(0.5);
       this.banner('RAGE', 'PROTECT MODE — EVEN IF IT KILLS HER', 1.6);
       this.trans.ring(this.vixen.pos, 0xff1f4f, 0.5, 7, 0.6);
-      const lines: [string, string][] = [['VIXEN', "They're my girls. They are me."], ['LILI', 'Grandma\'s in RAGE — nobody touches her girls.'], ['KAMYRN', "That's Mom's Frenzy. Generation Mayhem."], ['VIXEN', 'Get behind me, baby. Mama\'s here.']];
+      const lines: [string, string][] = [['VIXEN', "They're my girls. They are me."], ['ECHO', 'Grandma\'s in RAGE — nobody touches her girls.'], ['JUNO', "That's Mom's Frenzy. Generation Mayhem."], ['VIXEN', 'Get behind me, baby. Mama\'s here.']];
       const l = lines[Math.floor(Math.random() * lines.length)]; this.comsLine(l[0], l[1]);
     }
   }
   private paytonDownComs() {
-    this.comsLine('KAMYRN', 'Mom get up! Get up!');
-    this.comsLine('LILI', 'Mom get up, get up!');
+    this.comsLine('JUNO', 'Mom get up! Get up!');
+    this.comsLine('ECHO', 'Mom get up, get up!');
   }
   lose() {
     if (this.state !== 'playing') return;
