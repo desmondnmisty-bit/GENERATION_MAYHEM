@@ -58,8 +58,8 @@
   {
     "id": "gm_co_09",
     "frame": "kids_happy",
-    "speaker": "KAMYRN",
-    "line": "Grandma! Lili ate the frosting again!",
+    "speaker": "JUNO",
+    "line": "Grandma! Echo ate the frosting again!",
     "durationSec": 1.83
   },
   {
@@ -72,7 +72,7 @@
   {
     "id": "gm_co_11",
     "frame": "phone_call",
-    "speaker": "LILI",
+    "speaker": "ECHO",
     "line": "Grandma? Mommy and the aunties are in trouble.",
     "durationSec": 1.83
   },
