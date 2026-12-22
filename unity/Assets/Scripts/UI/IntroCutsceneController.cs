@@ -25,7 +25,7 @@ namespace GenerationMayhem.UI
             new Beat{ slot="husband_dies",   title="06 // HE'S GONE",        caption="Gone.",                                      seconds=3f,   fx=Fx.Pressure },
             new Beat{ slot="devastated",     title="07 // DEVASTATED",       caption="Broke me.",                                  seconds=2.8f, fx=Fx.Pressure },
             new Beat{ slot="moving_on",      title="08 // MOVING ON",        caption="Got back up. Had to.",                       seconds=2.8f, fx=Fx.Warm },
-            new Beat{ slot="kids_happy",     title="09 // GRANDKIDS",        caption="Payton's girls. Kamyrn. Lili. Worth every fight.", seconds=3.2f, fx=Fx.Warm },
+            new Beat{ slot="kids_happy",     title="09 // GRANDKIDS",        caption="Payton's girls. Juno. Echo. Worth every fight.", seconds=3.2f, fx=Fx.Warm },
             new Beat{ slot="irs_contracts",  title="10 // BLOOD CONTRACTS",  caption="They contracted my kids.",                   seconds=3.5f, fx=Fx.Pressure },
             new Beat{ slot="phone_call",     title="11 // THE CALL",         caption="One call.",                                  seconds=3f,   fx=Fx.None },
             new Beat{ slot="kitchen_rage",   title="12 // KITCHEN RAGE",     caption="RAGE.",                                      seconds=2.8f, fx=Fx.Shake },

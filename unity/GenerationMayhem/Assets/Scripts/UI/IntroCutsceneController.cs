@@ -15,7 +15,7 @@ namespace GenerationMayhem.UI
         public enum Fx { None, Warm, Pressure, Shake, Dust, BlurBlack }
         [System.Serializable] public struct Beat { public string slot, title, caption; public float seconds; public Fx fx; }
 
-        // Misty 1105: cold open = MOVIE ONLY from start. No pink cards, no Desmond still/caption cards before video.
+        // Misty 1105: cold open = MOVIE ONLY from start. No pink cards, no the ex still/caption cards before video.
         // Stills beats emptied — video path is the only Soft GO cold open; if clip missing, skip straight to next scene.
         public Beat[] beats =
         {
