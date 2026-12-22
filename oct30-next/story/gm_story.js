@@ -1096,7 +1096,7 @@
     }
 
     // ============================================================ the story
-    var CAST = { vixen: 'VIXEN', kailee: 'KAILEE', brianna: 'BRIANNA', payton: 'PAYTON', cinder: 'CINDER', slick: 'SLICK', falcon: 'FALCON', twist: 'TWIST', tangle: 'TANGLE', lillie: 'LILLIE', kamyrn: 'KAMYRN' };
+    var CAST = { vixen: 'VIXEN', kailee: 'KAILEE', brianna: 'BRIANNA', payton: 'PAYTON', cinder: 'CINDER', slick: 'SLICK', falcon: 'FALCON', twist: 'TWIST', tangle: 'TANGLE', echo: 'ECHO', juno: 'JUNO' };
     function L(id, text, o) { var r = { speakerId: id, speakerName: CAST[id] || id.toUpperCase(), text: text, emotion: (o && o.emotion) || 'tactical' }; if (o) Object.keys(o).forEach(function (k) { r[k] = o[k]; }); return r; }
     var SCRIPT = {
       intro: [
@@ -1160,7 +1160,7 @@
         post: [
           L('falcon', 'You think… this ends with me? Thorn holds the Circuit…'),
           L('kailee', 'It’s burning! Mama — all three of us are free!', { emotion: 'hyped' }),
-          L('kamyrn', 'Hyperdrive gate’s open. The Pink Vipers run that deck — and they work for Thorn.', { radio: 1 }),
+          L('juno', 'Hyperdrive gate’s open. The Pink Vipers run that deck — and they work for Thorn.', { radio: 1 }),
           L('vixen', 'Then the Vipers are next. Generation Mayhem — roll out.', { keep: 1 })
         ]
       },
