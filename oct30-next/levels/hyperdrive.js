@@ -36,7 +36,7 @@
   })();
   var BASE = 'levels/hyperdrive/';
   var PORTAL_Z = 213.5;          // the portal stands against the Apex back wall
-  var FILES = { world: 'hd_world.glb', slither: 'hd_slither_misty.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', portal: 'hd_portal.glb', sky: 'hd_sky.jpg', data: 'level.json' };
+  var FILES = { world: 'hd_world.glb', slither: 'hd_slither_cyber.glb', swarm: 'hd_viper_swarm.glb', fang: 'hd_viper_fang.glb', cobra: 'hd_viper_cobra.glb', hive: 'hd_viper_hive.glb', portal: 'hd_portal.glb', sky: 'hd_sky.jpg', data: 'level.json' };
 
   function boot() {
     if (!(window.__gm && window.__gm.ready && window.__gmGame && window.__gmX && window.__gmGame.gm2)) { setTimeout(boot, 150); return; }
@@ -124,7 +124,7 @@
       var ac = window.AbortController ? new AbortController() : null, dog = 0;
       function kick() { clearTimeout(dog); if (ac) dog = setTimeout(function () { ac.abort(); }, 25000); }
       kick();
-      var ver = name === 'portal' ? '?v=1216f' : name === 'slither' ? '?v=1217a' : name === 'world' ? '?v=1217b' : '?v=1214d';
+      var ver = name === 'portal' ? '?v=1216f' : name === 'slither' ? '?v=1229a' : name === 'world' ? '?v=1217b' : '?v=1214d';
       return fetch(BASE + FILES[name] + ver, ac ? { signal: ac.signal } : undefined).then(function (r) {
         if (!r.ok) throw new Error(FILES[name] + ' ' + r.status);
         var total = Number(r.headers.get('content-length')) || 0;
@@ -422,9 +422,51 @@
       if (skinned && kind === 'slither') {          // Misty's Pink Serpent Warrior: serpent rig, posed in serpentAnimate()
         var B = {}; m.traverse(function (o) { if (o.isBone) B[o.name] = o; });
         e.gmRig = B.tail_1 ? { B: B, cur: {} } : null;
+        if (!e.gmRig) snakeBody(e, m, s);            // the cybernetic snake (12-29): no tail bones, so the tail slithers in the shader
         e.cm.root.traverse(function (o) { if (o.isLight || o.isGmVLight) { o.intensity *= 0.3; o.position.y = Math.max(o.position.y, cfg.height + 0.6); } });
         m.traverse(function (o) { if (o.isMesh && o.material && o.material.emissive) { o.material.emissive.setHex(0x5a2a44); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.5; } });   // reads pink, not purple, in the dark
       }
+    }
+    // ---------------------------------------------------------------- the cybernetic snake: an S-wave runs down the tail
+    // Raw model: torso column stands at x 0.26, z 0.15; the tail lies on the ground (y < 0.2) curling out from its base.
+    var SNAKE = { base: [0.26, 0.15], tailTop: 0.24 };
+    function snakeBody(e, m, s) {
+      m.position.x = -SNAKE.base[0] * s; m.position.z = -SNAKE.base[1] * s;      // torso over the actor, not the tail
+      var U = e.gmSnake = { t: { value: 0 }, a: { value: 0.05 }, lean: 0, sway: 0 };
+      m.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        var mt = o.material;
+        if (mt.emissive) mt.emissiveIntensity = 0.32;
+        mt.onBeforeCompile = function (sh) {
+          U.compiled = (U.compiled || 0) + 1;
+          sh.uniforms.uSlT = U.t; sh.uniforms.uSlA = U.a;
+          sh.vertexShader = 'uniform float uSlT;\nuniform float uSlA;\n' + sh.vertexShader.replace('#include <skinning_vertex>',
+            '#include <skinning_vertex>\n{ vec2 dv = position.xz - vec2(' + SNAKE.base[0].toFixed(3) + ',' + SNAKE.base[1].toFixed(3) + '); float d = length(dv);' +
+            ' vec2 tg = d > 0.001 ? vec2(-dv.y, dv.x) / d : vec2(0.0);' +
+            ' float w = (1.0 - smoothstep(' + (SNAKE.tailTop - 0.1).toFixed(2) + ', ' + SNAKE.tailTop.toFixed(2) + ', position.y)) * smoothstep(0.03, 0.5, d);' +
+            ' transformed.xz += tg * uSlA * w * sin(d * 12.0 - uSlT); transformed.y += uSlA * 0.25 * w * cos(d * 12.0 - uSlT); }');
+        };
+        mt.customProgramCacheKey = function () { return 'gm-snake'; };
+        mt.needsUpdate = true;
+      });
+    }
+    function snakeAnimate(e, m, dt) {
+      var U = e.gmSnake, S = e.gmS || {}, md = S.moveData, kind = md ? md.kind : '', t = md ? md.t : 0;
+      var sp = Math.hypot(e.vel.x, e.vel.z);
+      U.t.value += dt * (4.5 + sp * 1.6);                                   // the wave travels faster when he moves
+      U.a.value += ((0.05 + Math.min(1, sp / 4) * 0.06) - U.a.value) * Math.min(1, dt * 4);
+      var lean = 0;                                                        // + strikes forward, - rears back
+      if (kind === 'lash' && !md.done) lean = -0.3 * Math.min(1, t / 0.8);
+      if (kind === 'recover' && S.lastMove === 'lash' && t < 0.5) lean = 0.42 * (1 - t / 0.5);
+      if (kind === 'mist') lean = t < 1.2 ? -0.25 * Math.min(1, t / 1.2) : 0.2 * Math.max(0, 1 - (t - 1.2) / 0.4);
+      if (kind === 'lock') lean = 0.2;
+      if (kind === 'enrage' || kind === 'stagger') lean = -0.22;
+      if (e.state === 'windup') lean = -0.2; else if (e.state === 'attack') lean = 0.3;
+      U.lean += (lean - U.lean) * Math.min(1, dt * 7);
+      U.sway += dt * (1.6 + sp * 0.4);
+      m.rotation.x = U.lean;
+      m.rotation.z = Math.sin(U.sway) * 0.05;
+      m.rotation.y = (S.lock ? Math.sin(G.time * 9) * 0.12 : 0) + Math.sin(U.sway * 0.5) * 0.06;
     }
     function cloneSkinned(src) {       // own bones + materials per copy
       var clone = src.clone(true), sm = [], cm = [], bones = {};
@@ -798,6 +840,7 @@
     function animate(e, dt) {
       var m = e.gmModel; if (!m) return;
       if (e.gmRig) { serpentAnimate(e, dt); if (!(e.gmS && e.gmS.phase === 'ko')) { m.rotation.x *= 0.85; m.rotation.z *= 0.85; } return; }
+      if (e.gmSnake) { if (!(e.gmS && e.gmS.phase === 'ko')) snakeAnimate(e, m, dt); return; }      // no hopping: he slithers
       var a = e.gmAnim || (e.gmAnim = { ph: Math.random() * 6, lean: 0, y0: m.position.y });
       var sp = Math.hypot(e.vel.x, e.vel.z), att = e.state === 'attack' || e.state === 'windup' || (e.gmS && e.gmS.busy && e.gmS.moveData && /lash|lock/.test(e.gmS.moveData.kind));
       a.ph += dt * (4 + sp * 1.4);

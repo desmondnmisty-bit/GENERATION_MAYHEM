@@ -1278,9 +1278,9 @@
 
     // ============================================================ triggers in the arena
     var O = { resetRun: G.resetRun, retryWave: G.retryWave, spawnEnemy: G.spawnEnemy, update: G.update };
-    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); hipWheels(true); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; return r; };
+    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); hipWheels(true); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; S.bigWave = null; return r; };
     var CD_KEYS = ['cd06', 'cd04', 'cd03', 'cd02', 'cd01'];        // Cinder's crew skates the Dockyard wave before his 1-on-1
-    G.retryWave = function () { var r = O.retryWave.apply(this, arguments); if (!S.mode) hipWheels(true); S.marked = {}; return r; };
+    G.retryWave = function () { var r = O.retryWave.apply(this, arguments); if (!S.mode) hipWheels(true); S.marked = {}; S.bigWave = null; return r; };
     var BEAT_FOR_WAVE = { 1: 'cinder', 2: 'slick', 3: 'falcon' };
     G.spawnEnemy = function (letter, pos) {
       var e = O.spawnEnemy.apply(this, arguments);
@@ -1291,6 +1291,12 @@
         }
         if (e && lvl === 1 && letter === 'e') {
           if (e.gm4beat === 'slick') dress(e, 'slick');
+          else if (!e.gm4beat && S.bigWave !== G.wave) {          // first regular enforcer of the wave = the big guy
+            S.bigWave = G.wave; e.gm4big = true;
+            e.hp = e.maxHp = Math.round((e.maxHp || 120) * 1.8); e.radius = Math.max(e.radius || 0.6, 0.85);
+            if (!dress(e, 'syndicate')) e.gm4want = 'syndicate';
+            try { if (G.banner) G.banner('IRON SYNDICATE ENFORCER', 'THE BIG GUY IS ON THE FLOOR', 1.6); G.shake && G.shake(0.25); } catch (er2) {}
+          }
           else if (!e.gm4beat) dress(e, 'grunt');
         }
         if (e && lvl === 1 && letter === 'v' && G.wave === 1) {
@@ -1326,6 +1332,8 @@
       cd03: { url: 'story/models/cinderdoll_03.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a }, cd02: { url: 'story/models/cinderdoll_02.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
       cd01: { url: 'story/models/cinderdoll_01.glb?v=1216d', height: 1.85, skate: 1, glow: 0xff6a1a },
       titan: { url: 'story/models/titan_crimson_viper.glb?v=1216d', height: 3.0, brute: 1, glow: 0xff2a6a },
+      // the Iron Syndicate Enforcer: the Dockyard's big guy, one per wave, on his own
+      syndicate: { url: 'story/models/iron_syndicate_enforcer.glb?v=1229a', height: 3.0, brute: 1, glow: 0xff2030 },
       twist: { url: 'story/models/twisted_sister.glb?v=1216e', height: 1.85, skate: 1, glow: 0xff1fcf },
       tangle: { src: 'twist', map: 'story/models/twisted_sister_b.webp?v=1216e', height: 1.85, skate: 1, glow: 0xff7a1f }
     };
@@ -1429,7 +1437,7 @@
       var fv = e.flashT > 0 ? 0.32 : 0;
       if (fv !== e.gm4fv || (fv && e.gm4fc !== e.gm4fcNow)) { e.gm4fv = fv; e.gm4fcNow = e.gm4fc; setFlash({ actor: e }, fv, e.gm4fc != null ? e.gm4fc : 0xffffff); }
     }
-    loadModel('slick'); loadModel('grunt');
+    loadModel('slick'); loadModel('grunt'); loadModel('syndicate');
     CD_KEYS.forEach(function (k) { loadModel(k); });     // ~4 MB; on the wire long before wave 2
 
     // ============================================================ arena camera: closer, so the characters read
