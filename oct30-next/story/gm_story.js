@@ -32,7 +32,7 @@
   function install(G, X) {
     if (G.gm4) return;
     var V3 = X.V3, Quat = X.Quat, PA = X.PA, scene = G.scene, cam = G.camera, V = G.vixen;
-    var S = G.gm4 = { mode: null, done: {}, stance: null, pendingIntro: false, noIntro: true, busy: false, marked: {}, waveSeen: {} };
+    var S = G.gm4 = { mode: null, done: {}, stance: null, pendingIntro: false, noIntro: true, noDuels: true, busy: false, marked: {}, waveSeen: {} };
     function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
     function lerp(a, b, t) { return a + (b - a) * t; }
     function snd(f) { try { f(); } catch (e) {} }
@@ -1248,7 +1248,36 @@
       S.busy = false;
     }
     // LEVEL 3: the Twisted Sisters — tag-team 1-on-1 in the Foundry. Resolves 'win' or 'lose'.
+    // noDuels: the contract holders fight in the open arena (no close-up scenes, no 1-on-1) until the movie scenes are ready
+    var HOLDS = { cinder: ['CINDER', 'HE HOLDS PAYTON’S CONTRACT', 'PAYTON’S CONTRACT'], slick: ['SLICK', 'HE HOLDS BRIANNA’S CONTRACT', 'BRIANNA’S CONTRACT'], falcon: ['FALCON', 'SHE HOLDS KAILEE’S CONTRACT', 'KAILEE’S CONTRACT'] };
+    function bossUp(e, k) { e.hp = e.maxHp = Math.round((e.maxHp || 120) * k); }
+    function arenaBeat(beat, e) {
+      if (e.state !== 'dead' && G.enemies.indexOf(e) < 0) { delete S.marked[beat]; return; }
+      if (e.state === 'dead') {
+        delete S.marked[beat]; S.done[beat] = true; burnContract(beat);
+        G.banner(HOLDS[beat][2], 'BURNED', 2.4);
+        if (beat === 'falcon') {
+          G.enemies.forEach(function (o) { if (o.state !== 'dead') try { G.killEnemy(o, 'vixen'); } catch (er) {} });
+          setTimeout(function () { if (G.state === 'playing') G.win(); }, 1600);
+        }
+        return;
+      }
+      if (!e.gm4boss && e.state !== 'spawn') {
+        e.gm4boss = true; if (beat !== 'falcon') bossUp(e, 2);
+        G.banner(HOLDS[beat][0], HOLDS[beat][1], 2.4); try { G.shake(0.3); } catch (er) {}
+      }
+    }
+    function arenaSisters(a, b) {
+      S.done.sisters = false; [a, b].forEach(function (e) { bossUp(e, 1.8); });
+      return new Promise(function (res) { S.sisWatch = { a: a, b: b, res: res }; });
+    }
+    function sisWatchTick() {
+      var w = S.sisWatch; if (!w) return;
+      function out(e) { return e.state === 'dead'; }      // swept away by a retry is not a knockout
+      if (out(w.a) && out(w.b)) { S.sisWatch = null; S.done.sisters = true; burnContract('sisters'); w.res('win'); }
+    }
     async function runSisters(a, b) {
+      if (S.noDuels) return arenaSisters(a, b);
       S.busy = true; S.stance = null; S.sisA = a; S.sisB = b;
       [a, b].forEach(function (e) { e.vel.set(0, 0, 0); e.state = 'idle'; e.y = 0; });
       var fx = clamp(V.pos.x, -4, 4);
@@ -1278,9 +1307,9 @@
 
     // ============================================================ triggers in the arena
     var O = { resetRun: G.resetRun, retryWave: G.retryWave, spawnEnemy: G.spawnEnemy, update: G.update };
-    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); hipWheels(true); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; S.bigWave = null; return r; };
+    G.resetRun = function () { var r = O.resetRun.apply(this, arguments); hipWheels(true); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; S.bigWave = null; S.sisWatch = null; return r; };
     var CD_KEYS = ['cd06', 'cd04', 'cd03', 'cd02', 'cd01'];        // Cinder's crew skates the Dockyard wave before his 1-on-1
-    G.retryWave = function () { var r = O.retryWave.apply(this, arguments); if (!S.mode) hipWheels(true); S.marked = {}; S.bigWave = null; return r; };
+    G.retryWave = function () { var r = O.retryWave.apply(this, arguments); if (!S.mode) hipWheels(true); S.marked = {}; S.bigWave = null; S.sisWatch = null; return r; };
     var BEAT_FOR_WAVE = { 1: 'cinder', 2: 'slick', 3: 'falcon' };
     G.spawnEnemy = function (letter, pos) {
       var e = O.spawnEnemy.apply(this, arguments);
@@ -1310,6 +1339,7 @@
       var r = O.update.apply(this, arguments);
       for (var wi = 0; wi < this.enemies.length; wi++) { var we = this.enemies[wi]; if (we.gm4want && we.state !== 'dead' && dress(we, we.gm4want)) we.gm4want = null; }
       if (this.state !== 'playing' || S.busy || S.mode) return r;
+      if (S.noDuels) sisWatchTick();
       var L3 = this.gm3;
       if (L3 && (L3.level !== 1 || L3.starting)) { S.pendingIntro = false; return r; }
       if (S.pendingIntro) { S.pendingIntro = false; if (!S.noIntro) runIntro(); return r; }
@@ -1317,6 +1347,7 @@
       if (document.body.classList.contains('gm2-cine')) return r;
       Object.keys(S.marked).forEach(function (beat) {
         var e = S.marked[beat]; if (!e || S.busy) return;
+        if (S.noDuels) { arenaBeat(beat, e); return; }
         if (e.state === 'dead' || G.enemies.indexOf(e) < 0) { delete S.marked[beat]; return; }      // knocked out in the arena first: the next one takes the contract
         e.gm4T += A;
         var d = Math.hypot(e.pos.x - V.pos.x, e.pos.z - V.pos.z);
