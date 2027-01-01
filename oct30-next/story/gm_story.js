@@ -32,7 +32,7 @@
   function install(G, X) {
     if (G.gm4) return;
     var V3 = X.V3, Quat = X.Quat, PA = X.PA, scene = G.scene, cam = G.camera, V = G.vixen;
-    var S = G.gm4 = { mode: null, done: {}, stance: null, pendingIntro: false, busy: false, marked: {}, waveSeen: {} };
+    var S = G.gm4 = { mode: null, done: {}, stance: null, pendingIntro: false, noIntro: true, busy: false, marked: {}, waveSeen: {} };
     function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
     function lerp(a, b, t) { return a + (b - a) * t; }
     function snd(f) { try { f(); } catch (e) {} }
