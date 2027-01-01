@@ -1249,7 +1249,7 @@
     }
     // LEVEL 3: the Twisted Sisters — tag-team 1-on-1 in the Foundry. Resolves 'win' or 'lose'.
     // noDuels: the contract holders fight in the open arena (no close-up scenes, no 1-on-1) until the movie scenes are ready
-    var HOLDS = { cinder: ['CINDER', 'HE HOLDS PAYTON’S CONTRACT', 'PAYTON’S CONTRACT'], slick: ['SLICK', 'HE HOLDS BRIANNA’S CONTRACT', 'BRIANNA’S CONTRACT'], falcon: ['FALCON', 'SHE HOLDS KAILEE’S CONTRACT', 'KAILEE’S CONTRACT'] };
+    var HOLDS = { slick: ['SLICK', 'HE HOLDS PAYTON’S CONTRACT', 'PAYTON’S CONTRACT'], falcon: ['FALCON', 'SHE HOLDS KAILEE’S CONTRACT', 'KAILEE’S CONTRACT'] };
     function bossUp(e, k) { e.hp = e.maxHp = Math.round((e.maxHp || 120) * k); }
     function arenaBeat(beat, e) {
       if (e.state !== 'dead' && G.enemies.indexOf(e) < 0) { delete S.marked[beat]; return; }
@@ -1310,7 +1310,7 @@
     G.resetRun = function () { var r = O.resetRun.apply(this, arguments); hipWheels(true); S.pendingIntro = true; S.done = {}; S.marked = {}; S.intro = false; S.cdN = 0; S.bigWave = null; S.sisWatch = null; return r; };
     var CD_KEYS = ['cd06', 'cd04', 'cd03', 'cd02', 'cd01'];        // Cinder's crew skates the Dockyard wave before his 1-on-1
     G.retryWave = function () { var r = O.retryWave.apply(this, arguments); if (!S.mode) hipWheels(true); S.marked = {}; S.bigWave = null; S.sisWatch = null; return r; };
-    var BEAT_FOR_WAVE = { 1: 'cinder', 2: 'slick', 3: 'falcon' };
+    var BEAT_FOR_WAVE = S.noDuels ? { 2: 'slick', 3: 'falcon' } : { 1: 'cinder', 2: 'slick', 3: 'falcon' };   // Cinder waits in the Foundry (levels/foundry.js)
     G.spawnEnemy = function (letter, pos) {
       var e = O.spawnEnemy.apply(this, arguments);
       try {
@@ -1328,7 +1328,7 @@
           }
           else if (!e.gm4beat) dress(e, 'grunt');
         }
-        if (e && lvl === 1 && letter === 'v' && G.wave === 1) {
+        if (e && !S.noDuels && lvl === 1 && letter === 'v' && G.wave === 1) {
           var ck = CD_KEYS[(S.cdN = (S.cdN || 0) + 1) % CD_KEYS.length];
           if (!dress(e, ck)) e.gm4want = ck;          // still downloading: dressed as soon as it lands
         }

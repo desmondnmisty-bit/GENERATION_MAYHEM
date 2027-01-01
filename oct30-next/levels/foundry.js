@@ -322,6 +322,7 @@
         }
       }
       if (F.stage === 'sisters') sistersTick(dt);
+      if (F.stage === 'cinder') cinderTick(dt);
     }
     // ---------------------------------------------------------------- the Twisted Sisters arrive
     function startSisters() {
@@ -344,9 +345,47 @@
         K.pos.set(V.pos.x - 1.7, 0, 47); (G.allies || []).forEach(function (A, i) { A.a.pos.set(V.pos.x + (i ? 1.9 : -3.2), 0, 46.6); A.a.vel.set(0, 0, 0); A.a.y = 0; });
         G4.sisters(F.sisters[0], F.sisters[1]).then(function (res) {
           F.fighting = false;
-          if (res === 'win') { F.won = true; F.stage = 'done'; G.banner('THE FOUNDRY', 'COLD AND DARK', 2); setTimeout(function () { if (F.active && G.state === 'playing') G.win(); }, 900); }
+          if (res === 'win') cinderComing(4.6);
           else G.lose();
         });
+      }
+    }
+
+    // ---------------------------------------------------------------- CINDER, the last contract (Brianna's)
+    // Stand-in body until his panther-tank model is made: drop the GLB in story/models, add it to MODELS as 'cinder', change CINDER_BODY.
+    var CINDER_BODY = 'syndicate', bossName = document.querySelector('#boss .bn'), bossWas = bossName && bossName.textContent;
+    function bossBar(on) { G.hud.boss.classList.toggle('hidden', !on); if (bossName) bossName.textContent = on ? 'CINDER — IRON ROSE' : bossWas; }
+    function cinderComing(wait) {
+      F.stage = 'cinder'; F.cinder = null; F.cinT = wait; F.cinWait = wait; F.cinSaid = false; F.cinDolls = false; F.cinRoll = 0;
+      V.hp = Math.min(V.maxHp, V.hp + 40); K.hp = K.maxHp;
+      G.setObjective('Something big is moving in the dark.');
+    }
+    function cinderTick(dt) {
+      if (F.cinT > 0) {
+        F.cinT -= dt; F.cinRoll -= dt;
+        if (!F.cinSaid && F.cinT < F.cinWait - 1.2) { F.cinSaid = true; G.banner('“YOU’LL HEAR ME', 'BEFORE YOU SEE ME.”', 2.6); }
+        if (F.cinRoll <= 0) { F.cinRoll = 0.42; G.shake(0.16 + 0.3 * (1 - F.cinT / F.cinWait)); snd(function () { PA.tone('sawtooth', 46, 34, 0.4, 0.3); }); }   // treads
+        if (F.cinT <= 0) {
+          var c = F.cinder = G.spawnEnemy('e', new V3(0, 0, 57));
+          c.gm5 = 'cinder'; c.hp = c.maxHp = 620; c.radius = Math.max(c.radius || 0.6, 0.95); c.def = Object.assign({}, c.def, { speed: 4.4 });
+          if (!G4.dress(c, CINDER_BODY)) c.gm4want = CINDER_BODY;
+          bossBar(true); G.banner('CINDER', 'HE HOLDS BRIANNA’S CONTRACT', 3); G.shake(0.7); snd(function () { PA.scream(); });
+          G.setObjective('Put Cinder down. Burn the last contract.');
+        }
+        return;
+      }
+      var b = F.cinder; if (!b) return;
+      G.setW('hp-boss', Math.max(0, b.hp) / b.maxHp);
+      if (b.state !== 'dead' && !F.cinDolls && b.hp < b.maxHp * 0.5) {            // half health: his crew jumps in
+        F.cinDolls = true; G.banner('“DOLLS! GET HER!”', '', 1.8);
+        for (var i = 0; i < 3; i++) spawnOne('d', i);
+      }
+      if (b.state === 'dead') {
+        F.won = true; F.stage = 'done'; bossBar(false);
+        G.enemies.slice().forEach(function (e) { if (e !== b && e.state !== 'dead') try { G.killEnemy(e, 'vixen'); } catch (er) {} });
+        try { G.particles.burst(T1.copy(b.pos).setY(1.4), 50, new X.Color(0xff7a1f), 7, 0.22, 1, 4, 1.2); } catch (er) {}
+        G.shake(0.8); G.banner('BRIANNA’S CONTRACT', 'BURNED. THAT’S ALL THREE.', 3);
+        var run = F.run; setTimeout(function () { if (F.active && F.run === run && G.state === 'playing') G.win(); }, 2600);
       }
     }
 
@@ -388,7 +427,7 @@
       if (F.smokeT <= 0) { F.smokeT = 0.35; var st = F.stackTops[(Math.random() * 4) | 0]; G.particles.burst(T1.set(st[0], st[1], st[2]), 2, new X.Color(0x3a3230), 1.2, 0.9, 3, 1.5, 1); }
       // who's standing in it
       var floodI = F.pour && F.pour.hot ? F.pour.i : -1, hot = false;
-      var list = [V].concat(G.k.downed ? [] : [K]).concat(G.enemies.filter(function (e) { return e.state !== 'dead' && e.gm5 !== 'sister'; }));
+      var list = [V].concat(G.k.downed ? [] : [K]).concat(G.enemies.filter(function (e) { return e.state !== 'dead' && e.gm5 !== 'sister' && e.gm5 !== 'cinder'; }));
       list.forEach(function (q) {
         if (q.hazardCd > 0) return;
         var ch = onLava(q, floodI >= 0 && CHANNELS[floodI] ? floodI : -1);
@@ -413,7 +452,7 @@
       G.camYaw = 0; G.camInit = false;
     }
     function resetLevelState() {
-      F.stage = 'off'; F.batch = 0; F.pending = 0; F.run = (F.run || 0) + 1; F.waveT = 0; F.sisters = null; F.fighting = false; F.won = false; F.pour = null; F.pourT = 9; F.pourIdx = 0; F.burns = 0;
+      F.stage = 'off'; F.batch = 0; F.pending = 0; F.run = (F.run || 0) + 1; F.waveT = 0; F.sisters = null; F.cinder = null; F.fighting = false; F.won = false; bossBar(false); F.pour = null; F.pourT = 9; F.pourIdx = 0; F.burns = 0;
       pours.forEach(function (p) { p.stream.visible = false; p.flood.material.opacity = 0; p.trough.rotation.z = 0; });
       heat.style.opacity = '0';
     }
@@ -426,7 +465,8 @@
       V.hp = V.maxHp; K.hp = K.maxHp; G.k.downed = false; G.k.downT = 0;
       G.chaos = fresh ? Math.max(G.chaos, 35) : Math.max(G.chaos, 50); G.chaosReadyAnnounced = G.chaos >= 100;
       G.hud.boss.classList.add('hidden');
-      if (atSisters) { placeFamily(46); F.waveIdx = WAVES.length - 1; F.stage = 'gap'; F.waveT = 1.2; }
+      if (atSisters === 'cinder') { placeFamily(46); F.waveIdx = WAVES.length - 1; cinderComing(3); }
+      else if (atSisters) { placeFamily(46); F.waveIdx = WAVES.length - 1; F.stage = 'gap'; F.waveT = 1.2; }
       else { placeFamily(3); F.stage = 'pre'; F.waveT = 2.6; G.setObjective('The Foundry. Cinder’s furnace floor.'); }
     }
     function startFoundry(fromWin, atSisters) {
@@ -465,7 +505,7 @@
       if (on) {
         F.oldText = F.oldText || [winH && winH.textContent, winSub && winSub.textContent, loseSub && loseSub.textContent];
         if (winH) winH.textContent = 'THE FOUNDRY CLEARED';
-        if (winSub) winSub.textContent = 'The Twisted Sisters are down. The furnace goes dark. The family rides home.';
+        if (winSub) winSub.textContent = 'Cinder is down. The last contract is ash. The family rides home.';
         if (loseSub) loseSub.textContent = 'The Foundry keeps what it melts.';
       } else if (F.oldText) {
         if (winH) winH.textContent = F.oldText[0]; if (winSub) winSub.textContent = F.oldText[1]; if (loseSub) loseSub.textContent = F.oldText[2];
@@ -483,8 +523,8 @@
     G.resetRun = function () { leaveFoundry(); return O.resetRun.apply(this, arguments); };
     G.retryWave = function () {
       if (!F.active) return O.retryWave.apply(this, arguments);
-      var atSis = F.stage === 'sisters' || F.stage === 'done';
-      begin(false, atSis); this.setObjective(atSis ? 'Retry: the Twisted Sisters' : 'Retry: The Foundry');
+      var atCin = F.stage === 'cinder' || F.stage === 'done', atSis = F.stage === 'sisters';
+      begin(false, atCin ? 'cinder' : atSis); this.setObjective(atCin ? 'Retry: Cinder' : atSis ? 'Retry: the Twisted Sisters' : 'Retry: The Foundry');
     };
     G.updateHazards = function (dt) { if (F.active) return; return O.updateHazards.call(this, dt); };
     G.killEnemy = function (A, P) { var r = O.killEnemy.apply(this, arguments); if (F.active && A && A.gm5 && A.gm5 !== 'sister') F.kills++; return r; };
@@ -494,7 +534,7 @@
       if (!F.active) return;
       this.setT('wave-label', 'LEVEL 3 · THE FOUNDRY');
       var n = alive().length, pourIn = F.pour ? 'POURING' : (F.stage === 'wave' || F.stage === 'gap') ? 'POUR IN ' + Math.max(0, Math.ceil(F.pourT)) + 's' : '';
-      this.setT('enemy-count', F.stage === 'sisters' ? 'THE TWISTED SISTERS' : 'HOSTILES ' + n + (pourIn ? '  ·  ' + pourIn : ''));
+      this.setT('enemy-count', F.stage === 'sisters' ? 'THE TWISTED SISTERS' : F.stage === 'cinder' ? (F.cinder ? 'CINDER' : '. . .') : 'HOSTILES ' + n + (pourIn ? '  ·  ' + pourIn : ''));
     };
     G.update = function (A) {
       if (dockDress) dockDress.visible = L2.level === 1 && !F.active;
@@ -524,6 +564,7 @@
       F: F,
       start: function () { if (G.state !== 'playing') G.setState('playing'); startFoundry(false); },
       sisters: function () { if (G.state !== 'playing') G.setState('playing'); if (F.active) begin(false, true); else startFoundry(false, true); },
+      cinder: function () { if (G.state !== 'playing') G.setState('playing'); if (F.active) begin(false, 'cinder'); else startFoundry(false, 'cinder'); },
       info: function () {
         return { active: F.active, ready: F.ready, built: F.built, stage: F.stage, wave: F.waveIdx, state: G.state, level2: L2.level, vixen: [+V.pos.x.toFixed(1), +V.y.toFixed(2), +V.pos.z.toFixed(1)], hp: Math.round(V.hp),
           enemies: alive().map(function (e) { return (e.gm4key || e.def.kind) + ':' + Math.round(e.hp); }), pour: F.pour ? { i: F.pour.i, hot: !!F.pour.hot } : null, pourT: +F.pourT.toFixed(1), burns: F.burns, kills: F.kills, won: F.won };
