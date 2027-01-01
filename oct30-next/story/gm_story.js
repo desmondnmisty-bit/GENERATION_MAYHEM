@@ -1263,12 +1263,12 @@
         return;
       }
       if (!e.gm4boss && e.state !== 'spawn') {
-        e.gm4boss = true; if (beat !== 'falcon') bossUp(e, 2);
+        e.gm4boss = e.gmBoss = true; if (beat !== 'falcon') bossUp(e, 2);
         G.banner(HOLDS[beat][0], HOLDS[beat][1], 2.4); try { G.shake(0.3); } catch (er) {}
       }
     }
     function arenaSisters(a, b) {
-      S.done.sisters = false; [a, b].forEach(function (e) { bossUp(e, 1.8); });
+      S.done.sisters = false; [a, b].forEach(function (e) { bossUp(e, 1.8); e.gmBoss = true; });
       return new Promise(function (res) { S.sisWatch = { a: a, b: b, res: res }; });
     }
     function sisWatchTick() {

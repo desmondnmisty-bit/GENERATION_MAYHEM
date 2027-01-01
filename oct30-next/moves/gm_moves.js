@@ -273,6 +273,7 @@
     function claimed(e) { return !!e.gmFinBy || (e.gmFinTarget && G.time - (e.gmFinTargetT || 0) < 4); }
     function finishable(e) {
       if (!alive(e) || e.gmFinBy || e.gmNoFinish) return false;
+      if (e.gmBoss) return e.hp <= e.maxHp * 0.2;             // bosses: only when nearly done, and only Vixen may finish them
       if (e.def.kind === 'falcon') return e.hp <= e.maxHp * 0.3;
       return e.hp <= e.maxHp * 0.35 || (e.gmGuardT || 0) > 0;
     }
@@ -280,7 +281,7 @@
       var best = null, bd = range;
       for (var i = 0; i < G.enemies.length; i++) {
         var e = G.enemies[i];
-        if (!finishable(e) || (skipClaimed && claimed(e))) continue;
+        if (e.gmBoss || !finishable(e) || (skipClaimed && claimed(e))) continue;
         if (G.time - (e.gmFinSince || G.time) < 1.6 && flatDist(e.pos, V.pos) < 9) continue;   // Vixen gets first dibs
         var d = flatDist(e.pos, pos); if (d < bd) { bd = d; best = e; }
       }
@@ -686,7 +687,7 @@
       O.gmBriannaSig.call(this, A, dt);
       if (sig && sig.pows >= 3 && before < 3) {
         var g = sig.target;
-        if (g && g.state !== 'dead' && (finishable(g) || A.gmFinisher) && !g.gmFinBy) {
+        if (g && g.state !== 'dead' && !g.gmBoss && (finishable(g) || A.gmFinisher) && !g.gmFinBy) {
           finishKill(g, 'brianna', COL.green, 0x8dffcf);
           this.gmCallout('BRIANNA — CHEST BUSTER', 'FINISHER', '#2dff9e', 1.6); S.stats.chest++;
         }
@@ -698,7 +699,7 @@
       var w = A.sig; if (!w || w.t <= w.spin) return;
       var fx = Math.sin(A.a.heading), fz = Math.cos(A.a.heading);
       for (var i = 0; i < this.enemies.length; i++) {
-        var e = this.enemies[i]; if (!finishable(e) || e.gmFinBy) continue;
+        var e = this.enemies[i]; if (e.gmBoss || !finishable(e) || e.gmFinBy) continue;
         var dx = e.pos.x - A.a.pos.x, dz = e.pos.z - A.a.pos.z, d = Math.hypot(dx, dz);
         if (d > 16 || (dx * fx + dz * fz) / Math.max(d, 0.1) < 0.72) continue;
         finishKill(e, 'payton', COL.purple, 0xffe070);
@@ -715,6 +716,7 @@
     };
     G.hurt = function (A, P, D, w, g) {
       if (A && A.gmFinBy && !(g && g.gmFin)) return;          // a finisher's target can't be stolen
+      if (A && A.gmBoss && g && (g.source === 'kailee' || g.source === 'brianna' || g.source === 'payton')) P = Math.min(P * 0.3, Math.max(0, A.hp - 1));   // the girls help, Vixen wins it
       var r = O.hurt.call(this, A, P, D, w, g);
       if (A && A.def && A.state !== 'dead' && A.def.kind !== 'falcon' && g && (g.heavy || g.source === 'sling')) A.gmGuardT = 3.2;
       return r;

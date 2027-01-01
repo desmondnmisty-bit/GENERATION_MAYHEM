@@ -367,7 +367,7 @@
         if (F.cinRoll <= 0) { F.cinRoll = 0.42; G.shake(0.16 + 0.3 * (1 - F.cinT / F.cinWait)); snd(function () { PA.tone('sawtooth', 46, 34, 0.4, 0.3); }); }   // treads
         if (F.cinT <= 0) {
           var c = F.cinder = G.spawnEnemy('e', new V3(0, 0, 57));
-          c.gm5 = 'cinder'; c.hp = c.maxHp = 620; c.radius = Math.max(c.radius || 0.6, 0.95); c.def = Object.assign({}, c.def, { speed: 4.4 });
+          c.gm5 = 'cinder'; c.gmBoss = true; c.hp = c.maxHp = 620; c.radius = Math.max(c.radius || 0.6, 0.95); c.def = Object.assign({}, c.def, { speed: 4.4 });
           if (!G4.dress(c, CINDER_BODY)) c.gm4want = CINDER_BODY;
           bossBar(true); G.banner('CINDER', 'HE HOLDS BRIANNA’S CONTRACT', 3); G.shake(0.7); snd(function () { PA.scream(); });
           G.setObjective('Put Cinder down. Burn the last contract.');

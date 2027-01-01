@@ -20,6 +20,21 @@
       ld.parse(buf, '', build, function (e) { S.err = String(e); console.warn('[gm-vixen] parse failed', e); });
     }).catch(function (e) { S.err = String(e); console.warn('[gm-vixen] load failed', e); });
 
+    // idle = her standing pose, with the upper body easing a little toward a skating pose and back
+    function breathe(idle, skate, X) {
+      var src = {}; skate.tracks.forEach(function (t) { src[t.name] = t; });
+      var tracks = idle.tracks.map(function (t) {
+        var n = t.getValueSize(), q0 = Array.prototype.slice.call(t.values, 0, n), o = src[t.name];
+        if (n === 4 && o && /spine|chest|neck|head|arm|shoulder|clav/i.test(t.name)) {
+          var v = o.createInterpolant(new Float32Array(4)).evaluate(0.2), a = new X.Quat(q0[0], q0[1], q0[2], q0[3]), b = new X.Quat(v[0], v[1], v[2], v[3]);
+          a.slerp(b, 0.13);
+          return new t.constructor(t.name, [0, 1.3, 2.6], q0.concat([a.x, a.y, a.z, a.w], q0));
+        }
+        return new t.constructor(t.name, [0, 2.6], q0.concat(q0));
+      });
+      return new idle.constructor('Idle_Skate', 2.6, tracks);
+    }
+
     function build(gl) {
       var m = gl.scene, bones = {}, tires = [], mats = [];
       m.name = 'gm_vixen_meshy';
@@ -56,8 +71,13 @@
       var Mixer = cm.mixer && cm.mixer.constructor;
       if (!Mixer) { S.err = 'no mixer class'; return; }
       var mixer = new Mixer(m), actions = {};
-      gl.animations.forEach(function (c) { actions[c.name] = mixer.clipAction(c); });
+      // Meshy's idle doesn't move at all, and the animation mixer skips a bone whose value never changes, so the controller's
+      // per-frame reset to the rest pose won and she stood with her arms straight out. Two fixes: a breathing idle, and no reset.
+      var byName = {}; gl.animations.forEach(function (c) { byName[c.name] = c; });
+      try { if (byName.Idle_Skate && byName.Locomotion_Fwd) byName.Idle_Skate = breathe(byName.Idle_Skate, byName.Locomotion_Fwd, X); } catch (e) { console.warn('[gm-vixen] idle', e); }
+      Object.keys(byName).forEach(function (n) { actions[n] = mixer.clipAction(byName[n]); });
       var A2 = new V.anim.constructor({ actions: actions, mixer: mixer, bones: bones });
+      A2.rest = [];          // every clip drives every bone, so nothing needs resetting
       var o = V.anim, sb = o.setBase, on = o.once, up = o.update;
       o.setBase = function (n, s) { sb.call(this, n, s); A2.setBase(n, s); };
       o.once = function (n, d) { on.call(this, n, d); A2.once(n, Math.max(d || 0, LONG[n] || 0)); };
